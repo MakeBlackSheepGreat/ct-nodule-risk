@@ -1,0 +1,15 @@
+{
+  "case_id": "fixture_candidate_low_quality",
+  "patient_id": "fixture_patient_candidate_low_quality",
+  "input_type": "candidate_package",
+  "permitted_use": "fixture_test",
+  "candidate_quality": "blocked",
+  "candidates": [
+    {
+      "candidate_id": "low_quality_candidate_001",
+      "center_xyz": [1.0, 2.0],
+      "confidence": 0.1
+    }
+  ],
+  "metadata_deidentified": true
+}

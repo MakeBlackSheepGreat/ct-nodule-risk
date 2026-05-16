@@ -1,0 +1,4 @@
+case_id,input_path,input_type,expected_status,allowed_for_release
+fixture_roi_001,tests/fixtures/roi_example.png,roi_image,completed,true
+fixture_roi_package_001,tests/fixtures/accepted_roi_package,roi_package,completed,true
+fixture_candidate_package_001,tests/fixtures/accepted_candidate_package,candidate_package,completed,true

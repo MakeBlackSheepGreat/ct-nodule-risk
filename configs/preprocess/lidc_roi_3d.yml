@@ -1,0 +1,22 @@
+paths:
+  source_root: LIDC-IDRI
+  annotations_csv: data/interim/annotations/lidc_nodules.csv
+  output_npz_dir: data/processed/roi_volume_1mm_npz
+  output_png_dir: data/processed/roi_volume_1mm_png
+  metadata_dir: data/processed/metadata
+
+roi_volume:
+  patch_depth: 64
+  patch_height: 128
+  patch_width: 128
+  window_center: -600
+  window_width: 1500
+  resample_to_spacing: true
+  target_spacing_mm: [1.0, 1.0, 1.0]
+  require_contour_mask: true
+  skip_incomplete_roi: true
+  demo_limit: 20
+
+warnings:
+  block_on_missing_series: true
+  warn_on_missing_spacing: true

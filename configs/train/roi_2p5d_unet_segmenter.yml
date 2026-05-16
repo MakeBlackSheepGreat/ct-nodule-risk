@@ -1,0 +1,31 @@
+data:
+  dataset_csv: data/processed/metadata/lidc_roi_volume_1mm_dataset.csv
+  fold: 0
+
+model:
+  family: roi_2p5d_unet_segmenter
+  architecture: U-Net
+  input_channels: 5
+  base_channels: 24
+  image_size: 128
+  paper_route: U-Net / nnU-Net-style ROI segmentation baseline
+  paper_basis:
+    - "Ronneberger et al., U-Net: Convolutional Networks for Biomedical Image Segmentation, MICCAI 2015."
+    - "Isensee et al., nnU-Net: a self-configuring method for deep learning-based biomedical image segmentation, Nature Methods 2021."
+
+train:
+  seed: 42
+  epochs: 8
+  batch_size: 18
+  num_workers: 0
+  learning_rate: 0.001
+  weight_decay: 0.0001
+  threshold: 0.5
+  amp: true
+  augment: true
+  device_policy: auto
+
+output:
+  checkpoint_dir: artifacts/checkpoints
+  best_checkpoint_name: roi-2p5d-unet-segmenter_fold0_best.pt
+  report_dir: artifacts/reports/roi_segmenter

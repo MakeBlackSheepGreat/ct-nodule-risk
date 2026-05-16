@@ -1,0 +1,160 @@
+experiment:
+  name: convnext_small_three_stage_ablation
+  runtime_config: configs/inference/demo.yml
+  base_train_config: configs/train/roi_2p5d_convnext_small.yml
+  output_dir: artifacts/reports/convnext_small_three_stage_ablation
+  summary_json: artifacts/reports/convnext_small_three_stage_ablation_summary.json
+  summary_md: artifacts/reports/convnext_small_three_stage_ablation_summary.md
+  summary_csv: artifacts/reports/convnext_small_three_stage_ablation_summary.csv
+  boundary: >
+    Sequential single-factor ablation for the 2.5D ConvNeXt-Small mainline.
+    LIDC is the only source for training, threshold selection, and calibration
+    fitting. LDNb labeled ROI is frozen external-style robustness validation.
+
+model:
+  timm_name: convnext_small.fb_in1k
+
+data:
+  lidc_roi_dataset_csv: data/processed/metadata/lidc_roi_dataset.csv
+  lndb_labeled_roi_metadata_csv: data/processed/metadata/lndb_labeled_roi_preprocessed.csv
+  folds: [0, 1, 2, 3, 4]
+
+defaults:
+  batch_size: 16
+  device_policy: auto
+  tta_views:
+    - {name: identity, crop_pct: 0.90}
+    - {name: hflip, crop_pct: 0.90}
+    - {name: identity, crop_pct: 0.95}
+    - {name: hflip, crop_pct: 0.95}
+    - {name: identity, crop_pct: 1.00}
+    - {name: hflip, crop_pct: 1.00}
+
+training:
+  skip_existing: true
+
+augmentation_variants:
+  - id: aug_none_reference
+    display_name: no new augmentation
+    training:
+      epochs: 5
+      batch_size: 4
+      learning_rate: 0.00005
+      amp: true
+      augmentation:
+        enabled: false
+
+  - id: aug_mild_affine
+    display_name: mild affine
+    training:
+      epochs: 5
+      batch_size: 4
+      learning_rate: 0.00005
+      amp: true
+      augmentation:
+        enabled: true
+        affine: true
+        rotation_degrees: 7
+        translate_px: 4
+        scale_min: 0.95
+        scale_max: 1.05
+
+  - id: aug_mild_intensity
+    display_name: mild intensity
+    training:
+      epochs: 5
+      batch_size: 4
+      learning_rate: 0.00005
+      amp: true
+      augmentation:
+        enabled: true
+        intensity: true
+        brightness: 0.08
+        contrast: 0.08
+        noise_sigma: 0.015
+
+  - id: aug_slice_dropout
+    display_name: slice jitter dropout
+    training:
+      epochs: 5
+      batch_size: 4
+      learning_rate: 0.00005
+      amp: true
+      augmentation:
+        enabled: true
+        slice_dropout: true
+        slice_dropout_prob: 0.15
+
+  - id: aug_combined_light
+    display_name: combined light augmentation
+    training:
+      epochs: 5
+      batch_size: 4
+      learning_rate: 0.00005
+      amp: true
+      augmentation:
+        enabled: true
+        affine: true
+        rotation_degrees: 7
+        translate_px: 4
+        scale_min: 0.95
+        scale_max: 1.05
+        intensity: true
+        brightness: 0.08
+        contrast: 0.08
+        noise_sigma: 0.015
+        slice_dropout: true
+        slice_dropout_prob: 0.15
+
+schedule_variants:
+  - id: sched_baseline_5epoch
+    display_name: baseline 5 epoch
+    training:
+      epochs: 5
+      batch_size: 4
+      learning_rate: 0.00005
+      amp: true
+
+  - id: sched_longer_earlystop
+    display_name: 12 epoch early stopping
+    training:
+      epochs: 12
+      batch_size: 4
+      learning_rate: 0.00005
+      early_stopping_patience: 4
+      amp: true
+
+  - id: sched_warmup_cosine
+    display_name: warmup cosine
+    training:
+      epochs: 12
+      batch_size: 4
+      learning_rate: 0.00005
+      scheduler: warmup_cosine
+      warmup_epochs: 2
+      early_stopping_patience: 4
+      amp: true
+
+  - id: sched_discriminative_lr
+    display_name: discriminative lr
+    training:
+      epochs: 12
+      batch_size: 4
+      learning_rate: 0.00005
+      backbone_learning_rate: 0.00003
+      head_learning_rate: 0.0001
+      early_stopping_patience: 4
+      amp: true
+
+  - id: sched_combined
+    display_name: combined schedule
+    training:
+      epochs: 12
+      batch_size: 4
+      learning_rate: 0.00005
+      backbone_learning_rate: 0.00003
+      head_learning_rate: 0.0001
+      scheduler: warmup_cosine
+      warmup_epochs: 2
+      early_stopping_patience: 4
+      amp: true

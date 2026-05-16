@@ -1,0 +1,5 @@
+ObjectType = Image
+NDims = 3
+DimSize = 4 4 4
+ElementType = MET_SHORT
+ElementDataFile = blocked_full_ct_placeholder.raw

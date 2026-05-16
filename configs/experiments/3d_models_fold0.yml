@@ -1,0 +1,102 @@
+experiment:
+  name: 3d_models_fold0
+  fold: 0
+  fail_fast: false
+  output_dir: artifacts/reports/3d_models_fold0
+  checkpoint_dir: artifacts/checkpoints/3d_models_fold0
+  summary_json: artifacts/reports/3d_models_fold0_comparison.json
+  summary_md: artifacts/reports/3d_models_fold0_comparison.md
+  summary_csv: artifacts/reports/3d_models_fold0_comparison.csv
+
+data:
+  roi_3d_dataset_csv: data/processed/metadata/lidc_roi_volume_1mm_dataset.csv
+  roi_3d_preprocess_config: configs/preprocess/lidc_roi_3d.yml
+  roi_3d_dataset_config: configs/data/lidc_roi_3d.yml
+  audit_json: artifacts/reports/three_d_data_config_audit.json
+  fold: 0
+
+defaults:
+  epochs: 30
+  batch_size_3d: 1
+  gradient_accumulation_steps: 4
+  learning_rate: 0.0001
+  pretrained_backbone_learning_rate: 0.00003
+  weight_decay: 0.0001
+  warmup_epochs: 2
+  amp: true
+  num_workers: 0
+  seed: 42
+
+routes:
+  - id: monai_3d_resnet18
+    title: MONAI 3D ResNet18
+    paper_route: MONAI 3D ResNet18
+    task: classification_3d
+    model_family: monai_resnet18
+    input_kind: roi_3d
+    exactness: monai_native_random_init_baseline
+
+  - id: monai_3d_densenet121
+    title: MONAI 3D DenseNet121
+    paper_route: MONAI 3D DenseNet121
+    task: classification_3d
+    model_family: monai_densenet121
+    input_kind: roi_3d
+    exactness: monai_native_random_init_baseline
+
+  - id: m3net_style_3d
+    title: M3Net-style 3D
+    paper_route: M3Net
+    task: classification_3d
+    model_family: m3net_lite
+    input_kind: roi_3d
+    exactness: local_style_reimplementation_multi_scale_3d
+
+  - id: gc_wir_style_3d
+    title: GC-WIR-style 3D
+    paper_route: GC-WIR
+    task: classification_3d
+    model_family: gc_wir_lite
+    input_kind: roi_3d
+    exactness: local_style_reimplementation_wide_inverted_residual
+
+  - id: lnmsnet_multitask
+    title: LNMSNet multitask
+    paper_route: LNMSNet
+    task: multitask_3d
+    model_family: lnmsnet_lite
+    input_kind: roi_3d
+    exactness: local_style_reimplementation_contour_mask_multitask
+
+  - id: segresnet_roi_mask
+    title: MONAI SegResNet ROI mask
+    paper_route: MONAI SegResNet
+    task: segmentation_3d
+    model_family: segresnet_roi
+    input_kind: roi_3d
+    exactness: monai_native_roi_contour_mask_segmentation
+
+  - id: medicalnet_3d_resnet18
+    title: MedicalNet 3D ResNet18
+    paper_route: MedicalNet 3D ResNet18
+    task: classification_3d
+    model_family: medicalnet_resnet18
+    input_kind: roi_3d
+    exactness: blocked_unless_official_pretrained_weights_available
+    pretrained_weights: artifacts/pretrained/medicalnet/resnet_18_23dataset.pth
+
+  - id: resnet18_3d_random_init
+    title: 3D ResNet18 random-init baseline
+    paper_route: 3D ResNet18 random-init baseline
+    task: classification_3d
+    model_family: monai_resnet18
+    input_kind: roi_3d
+    exactness: random_init_baseline_not_medicalnet
+
+  - id: nnunet_v2_external
+    title: nnU-Net v2 external route
+    paper_route: nnU-Net v2
+    task: segmentation_3d
+    model_family: nnunet_v2_external
+    input_kind: roi_3d
+    exactness: blocked_without_full_ct_supervised_segmentation_dataset

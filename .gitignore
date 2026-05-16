@@ -17,9 +17,16 @@ specs/
 __pycache__/
 *.py[cod]
 .pytest_cache/
+.pytest_tmp/
+.playwright-cli/
 build/
 dist/
 *.egg-info/
+
+# React/Vite frontend local outputs
+frontend/node_modules/
+frontend/dist/
+frontend/*.tsbuildinfo
 
 # Local environment and machine-specific files
 .env
@@ -30,3 +37,22 @@ configs/paths.local.yml
 # Local medical datasets
 LIDC-IDRI/
 LDNb/
+
+# Generated local data products and run artifacts
+artifacts/**
+output/
+tools/pycdc.exe
+!artifacts/
+!artifacts/**/
+!artifacts/**/.gitkeep
+data/interim/annotations/*
+!data/interim/annotations/.gitkeep
+data/interim/splits/*
+!data/interim/splits/.gitkeep
+data/interim/benchmark/*.csv
+!data/interim/benchmark/*.example.csv
+!data/interim/benchmark/.gitkeep
+data/processed/**
+!data/processed/
+!data/processed/**/
+!data/processed/**/.gitkeep

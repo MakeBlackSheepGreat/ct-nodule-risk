@@ -1,0 +1,146 @@
+experiment:
+  name: all_paper_models_fold0
+  fold: 0
+  fail_fast: false
+  output_dir: artifacts/reports/paper_models_fold0
+  summary_json: artifacts/reports/paper_models_fold0_comparison.json
+  summary_md: artifacts/reports/paper_models_fold0_comparison.md
+  summary_csv: artifacts/reports/paper_models_fold0_comparison.csv
+
+data:
+  roi_2p5d_dataset_csv: data/processed/metadata/lidc_roi_dataset.csv
+  roi_3d_dataset_csv: data/processed/metadata/lidc_roi_volume_dataset.csv
+  roi_3d_preprocess_config: configs/preprocess/lidc_roi_3d.yml
+  roi_3d_dataset_config: configs/data/lidc_roi_3d.yml
+  fold: 0
+
+defaults:
+  epochs: 20
+  batch_size_2d: 4
+  batch_size_3d: 1
+  gradient_accumulation_steps: 4
+  learning_rate: 0.0001
+  amp: true
+  num_workers: 0
+  seed: 42
+
+routes:
+  - id: lungdxformer_exact
+    title: LungDxFormer exact attempt
+    paper_route: LungDxFormer exact
+    task: classification_2d
+    model_family: lungdxformer_lite
+    input_kind: roi_2p5d
+    exactness: exact_attempt_local_reimplementation
+
+  - id: ma_swint_multiphase
+    title: MA-SwinT / Multi-phase framework
+    paper_route: MA-SwinT / Multi-phase framework
+    task: mask_enhanced_classification_2d
+    model_family: ma_swint_proxy
+    input_kind: roi_2p5d
+    exactness: proxy_with_weak_mask
+
+  - id: lnmsnet
+    title: LNMSNet
+    paper_route: LNMSNet
+    task: multitask_3d
+    model_family: lnmsnet_lite
+    input_kind: roi_3d
+    exactness: exact_attempt_with_weak_mask
+
+  - id: m3net
+    title: M3Net
+    paper_route: M3Net
+    task: classification_3d
+    model_family: m3net_lite
+    input_kind: roi_3d
+    exactness: exact_attempt_local_reimplementation
+
+  - id: multi_attention
+    title: Multi-attention malignancy stratification
+    paper_route: Multi-attention malignancy stratification exact
+    task: classification_2d
+    model_family: multi_attention_2d
+    input_kind: roi_2p5d
+    exactness: exact_attempt_local_reimplementation
+
+  - id: mcnn
+    title: MCNN exact
+    paper_route: MCNN exact
+    task: classification_2d
+    model_family: mcnn_2d
+    input_kind: roi_2p5d
+    exactness: exact_attempt_local_reimplementation
+
+  - id: focalnext
+    title: FocalNeXt exact
+    paper_route: FocalNeXt exact
+    task: classification_2d
+    model_family: focalnext_lite
+    input_kind: roi_2p5d
+    exactness: exact_attempt_local_reimplementation
+
+  - id: maemc_net
+    title: MAEMC-NET
+    paper_route: MAEMC-NET
+    task: self_supervised_then_classification_2d
+    model_family: maemc_lite
+    input_kind: roi_2p5d
+    exactness: proxy_self_supervised_pretraining
+
+  - id: mifnet
+    title: MIFNet exact
+    paper_route: MIFNet exact
+    task: classification_2d
+    model_family: mifnet_2d
+    input_kind: roi_2p5d
+    exactness: exact_attempt_local_reimplementation
+
+  - id: gc_wir
+    title: GC-WIR
+    paper_route: GC-WIR
+    task: classification_3d
+    model_family: gc_wir_lite
+    input_kind: roi_3d
+    exactness: exact_attempt_local_reimplementation
+
+  - id: mcat_net
+    title: MCAT-Net
+    paper_route: MCAT-Net
+    task: threshold_attention_classification_2d
+    model_family: mcat_lite
+    input_kind: roi_2p5d
+    exactness: exact_attempt_local_reimplementation
+
+  - id: ln_detr
+    title: LN-DETR
+    paper_route: LN-DETR
+    task: detection_proxy
+    model_family: ln_detr_proxy
+    input_kind: roi_2p5d
+    exactness: blocked_without_detection_labels
+
+  - id: medicalnet_3d_resnet18
+    title: MedicalNet 3D ResNet18
+    paper_route: MedicalNet 3D ResNet18
+    task: classification_3d
+    model_family: medicalnet_resnet18_fallback
+    input_kind: roi_3d
+    exactness: pretrained_if_available_random_init_fallback
+
+  - id: monai_3d_resnet_densenet
+    title: MONAI 3D ResNet / DenseNet
+    paper_route: MONAI 3D ResNet / DenseNet
+    task: classification_3d
+    model_family: monai_densenet121
+    input_kind: roi_3d
+    exactness: monai_native_baseline
+
+  - id: nnunet_segresnet
+    title: nnU-Net v2 / MONAI SegResNet
+    paper_route: nnU-Net v2 / MONAI SegResNet
+    task: segmentation_proxy_3d
+    model_family: segresnet_proxy
+    input_kind: roi_3d
+    exactness: proxy_with_weak_mask

@@ -1,0 +1,12 @@
+project:
+  artifact_root: artifacts
+  report_dir: artifacts/reports
+  checkpoint_dir: artifacts/checkpoints
+
+datasets:
+  lidc_idri_root: LIDC-IDRI
+  lndb_root: LDNb
+
+privacy:
+  serialize_relative_paths: true
+  forbid_absolute_paths_in_release: true

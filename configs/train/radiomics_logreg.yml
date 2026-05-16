@@ -1,0 +1,16 @@
+model:
+  family: radiomics_logreg
+  version_prefix: radiomics-logreg
+  random_state: 42
+
+data:
+  roi_dataset_csv: data/processed/metadata/lidc_roi_dataset.csv
+  features_csv: data/processed/radiomics/lidc_radiomics.csv
+  split_csv: data/interim/splits/lidc_patient_5fold.csv
+  label_column: label
+
+training:
+  fold: 1
+  max_iter: 1000
+  learning_rate: 0.05
+  class_weight: balanced

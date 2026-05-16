@@ -1,0 +1,62 @@
+runtime:
+  model_version: roi-2p5d-convnext-small-segmask-fold0-demo-v1
+  model_family: roi_2p5d_convnext_small_segmask
+  input_channels: 6
+  base_input_channels: 5
+  candidate_roi_channels: 5
+  fallback_family: deterministic_fixture
+  threshold: 0.4
+  threshold_source: "segmask_fold0_candidate_reuses_v6_operating_threshold"
+  gradcam_enabled: true
+  candidate_localization_method: lung_aware_connected_component_v1
+  segmentation_enabled: true
+  segmenter_model_family: roi_2p5d_unet_segmenter
+  segmenter_checkpoint: artifacts/checkpoints/roi-2p5d-unet-segmenter_fold0_best.pt
+  segmenter_input_channels: 5
+  segmenter_base_channels: 24
+  segmenter_image_size: 128
+  segmenter_threshold: 0.5
+  segmenter_probability_heatmap: false
+  segmentation_note: "Fold0 LIDC contour-derived ROI U-Net segmenter; this is ROI segmentation, not full CT nodule detection."
+  classification_mask_channel_enabled: true
+  classification_mask_channel_source: "roi_2p5d_unet_segmenter_binary_mask"
+  classification_note: "Demo candidate: ConvNeXt-Small fold0 classifier using five CT slices plus one ROI mask channel; not yet a 5-fold promoted formal mainline."
+  tta_views:
+    - {name: identity, crop_pct: 0.90}
+    - {name: hflip, crop_pct: 0.90}
+    - {name: identity, crop_pct: 0.95}
+    - {name: hflip, crop_pct: 0.95}
+    - {name: identity, crop_pct: 1.00}
+    - {name: hflip, crop_pct: 1.00}
+  model_members:
+    - id: convnext_small_segmask_fold0
+      fold: 0
+      timm_name: convnext_small.fb_in1k
+      checkpoint_path: artifacts/checkpoints/roi-convnext-small-segmask_20260515T154203Z_fold0.pt
+      channels: 6
+  member_weight_source: "single_fold0_segmask_ablation"
+  member_weights:
+    - 1.0
+  calibration:
+    method: identity
+    status: disabled_for_fold0_segmask_demo_candidate
+  risk_mapping:
+    low: [0.0, 0.33]
+    medium: [0.33, 0.66]
+    high: [0.66, 1.0]
+  device_policy: auto
+
+input:
+  accepted_image_extensions: [".png", ".jpg", ".jpeg", ".tif", ".tiff"]
+  min_short_side: 32
+  max_long_side: 1024
+  allow_missing_ct_metadata_for_demo: true
+
+reports:
+  output_dir: artifacts/reports
+  visual_dir: artifacts/visual_evidence
+  disclaimer: "Research prototype only. This result is not a clinical diagnosis and must not replace physician review."
+
+benchmark:
+  tolerance_cpu: 0.000001
+  tolerance_gpu: 0.0001

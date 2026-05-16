@@ -1,0 +1,9 @@
+Reports are generated locally and ignored by Git. Expected MVP report paths:
+
+- env_snapshot.json
+- final_validation.md
+- lidc_benchmark.json
+- lidc_benchmark_predictions.csv
+- single_case_*.json
+
+Only this placeholder/notes file is intended to be committed from artifacts/reports/.

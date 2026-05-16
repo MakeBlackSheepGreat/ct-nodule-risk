@@ -1,0 +1,21 @@
+dataset:
+  name: LIDC-IDRI
+  role: train
+  root: LIDC-IDRI
+  metadata_csv: LIDC-IDRI/metadata/metadata.csv
+  xml_root: LIDC-IDRI/tcia-lidc-xml
+  preprocess_metadata_csv: data/processed/metadata/lidc_roi_volume_1mm_preprocessed.csv
+  roi_volume_dataset_csv: data/processed/metadata/lidc_roi_volume_1mm_dataset.csv
+
+labels:
+  clean_binary:
+    low: [1, 2]
+    high: [4, 5]
+    uncertain: [3]
+  preserve_reader_disagreement: true
+
+split:
+  strategy: patient_level_kfold
+  folds: 5
+  seed: 42
+  split_csv: data/interim/splits/lidc_patient_5fold.csv

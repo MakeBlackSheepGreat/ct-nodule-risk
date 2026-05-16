@@ -1,0 +1,123 @@
+experiment:
+  name: convnext_family_fold0_pretrained_screen
+  description: >
+    Exploratory fold-0 screening of ConvNeXt and ConvNeXt V2 pretrained timm
+    backbones on the LIDC 2.5D ROI clean-binary task.
+  output_dir: artifacts/reports/convnext_family_fold0
+  summary_json: artifacts/reports/convnext_family_fold0_comparison.json
+  summary_md: artifacts/reports/convnext_family_fold0_comparison.md
+  summary_csv: artifacts/reports/convnext_family_fold0_comparison.csv
+  generated_config_dir: artifacts/reports/convnext_family_fold0/configs
+  boundary: >
+    Internal LIDC patient-level fold-0 validation only. These are pretrained
+    backbone screens, not tuned final models and not LDNb external results.
+
+data:
+  roi_dir: data/processed/roi_npz
+  roi_dataset_csv: data/processed/metadata/lidc_roi_dataset.csv
+  split_csv: data/interim/splits/lidc_patient_5fold.csv
+  label_column: binary_label
+
+training_defaults:
+  fold: 0
+  epochs: 5
+  batch_size: 4
+  learning_rate: 0.00005
+  amp: true
+  seed: 42
+
+model_defaults:
+  image_size: 224
+  channels: 5
+  pretrained: true
+
+models:
+  - id: convnext_atto_d2
+    display_name: ConvNeXt-Atto
+    family: roi_2p5d_convnext_atto
+    timm_name: convnext_atto.d2_in1k
+    version_prefix: roi-convnext-atto-d2
+
+  - id: convnext_femto_d1
+    display_name: ConvNeXt-Femto
+    family: roi_2p5d_convnext_femto
+    timm_name: convnext_femto.d1_in1k
+    version_prefix: roi-convnext-femto-d1
+
+  - id: convnext_pico_d1
+    display_name: ConvNeXt-Pico
+    family: roi_2p5d_convnext_pico
+    timm_name: convnext_pico.d1_in1k
+    version_prefix: roi-convnext-pico-d1
+
+  - id: convnext_zepto_rms
+    display_name: ConvNeXt-Zepto-RMS
+    family: roi_2p5d_convnext_zepto_rms
+    timm_name: convnext_zepto_rms.ra4_e3600_r224_in1k
+    version_prefix: roi-convnext-zepto-rms
+
+  - id: convnext_nano_in12k_ft_in1k
+    display_name: ConvNeXt-Nano
+    family: roi_2p5d_convnext_nano
+    timm_name: convnext_nano.in12k_ft_in1k
+    version_prefix: roi-convnext-nano-in12k-ft-in1k
+
+  - id: convnext_tiny_fb_in1k
+    display_name: ConvNeXt-Tiny FB
+    family: roi_2p5d_convnext_tiny_fb
+    timm_name: convnext_tiny.fb_in1k
+    version_prefix: roi-convnext-tiny-fb-in1k
+
+  - id: convnext_tiny_in12k_ft_in1k
+    display_name: ConvNeXt-Tiny IN12K
+    family: roi_2p5d_convnext_tiny_in12k
+    timm_name: convnext_tiny.in12k_ft_in1k
+    version_prefix: roi-convnext-tiny-in12k-ft-in1k
+
+  - id: convnext_small_fb_in1k
+    display_name: ConvNeXt-Small FB
+    family: roi_2p5d_convnext_small_fb
+    timm_name: convnext_small.fb_in1k
+    version_prefix: roi-convnext-small-fb-in1k
+
+  - id: convnext_small_in12k_ft_in1k
+    display_name: ConvNeXt-Small IN12K
+    family: roi_2p5d_convnext_small_in12k
+    timm_name: convnext_small.in12k_ft_in1k
+    version_prefix: roi-convnext-small-in12k-ft-in1k
+
+  - id: convnextv2_atto_fcmae_ft_in1k
+    display_name: ConvNeXt V2-Atto
+    family: roi_2p5d_convnextv2_atto
+    timm_name: convnextv2_atto.fcmae_ft_in1k
+    version_prefix: roi-convnextv2-atto-fcmae-ft-in1k
+
+  - id: convnextv2_femto_fcmae_ft_in1k
+    display_name: ConvNeXt V2-Femto
+    family: roi_2p5d_convnextv2_femto
+    timm_name: convnextv2_femto.fcmae_ft_in1k
+    version_prefix: roi-convnextv2-femto-fcmae-ft-in1k
+
+  - id: convnextv2_pico_fcmae_ft_in1k
+    display_name: ConvNeXt V2-Pico
+    family: roi_2p5d_convnextv2_pico
+    timm_name: convnextv2_pico.fcmae_ft_in1k
+    version_prefix: roi-convnextv2-pico-fcmae-ft-in1k
+
+  - id: convnextv2_nano_fcmae_ft_in1k
+    display_name: ConvNeXt V2-Nano
+    family: roi_2p5d_convnextv2_nano
+    timm_name: convnextv2_nano.fcmae_ft_in1k
+    version_prefix: roi-convnextv2-nano-fcmae-ft-in1k
+
+  - id: convnextv2_tiny_fcmae_ft_in1k
+    display_name: ConvNeXt V2-Tiny
+    family: roi_2p5d_convnextv2_tiny
+    timm_name: convnextv2_tiny.fcmae_ft_in1k
+    version_prefix: roi-convnextv2-tiny-fcmae-ft-in1k
+
+  - id: convnextv2_tiny_fcmae_ft_in22k_in1k
+    display_name: ConvNeXt V2-Tiny IN22K
+    family: roi_2p5d_convnextv2_tiny_in22k
+    timm_name: convnextv2_tiny.fcmae_ft_in22k_in1k
+    version_prefix: roi-convnextv2-tiny-fcmae-ft-in22k-in1k

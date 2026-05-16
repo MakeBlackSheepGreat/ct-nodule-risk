@@ -1,0 +1,218 @@
+experiment:
+  name: convnext_small_ablation_lidc_lndb
+  summary_json: artifacts/reports/convnext_small_ablation_lidc_lndb_summary.json
+  summary_md: artifacts/reports/convnext_small_ablation_lidc_lndb_summary.md
+  summary_csv: artifacts/reports/convnext_small_ablation_lidc_lndb_summary.csv
+  boundary: >
+    Single-factor 2.5D ConvNeXt-Small ablation. LIDC is the only internal
+    training/tuning source. LNDb labeled ROI is external frozen robustness
+    evaluation and must not be used for training, threshold selection, or
+    ensemble-weight selection. LNDb test rows without labels are not used for
+    AUC/F1.
+
+data:
+  lidc_roi_dataset_csv: data/processed/metadata/lidc_roi_dataset.csv
+  lndb_labeled_roi_metadata_csv: data/processed/metadata/lndb_labeled_roi_preprocessed.csv
+  folds: [0, 1, 2, 3, 4]
+
+defaults:
+  batch_size: 16
+  device_policy: auto
+  threshold: 0.5
+  tta_views:
+    - {name: identity, crop_pct: 1.0}
+
+promotion_gate:
+  baseline_internal_auc: 0.8262310454877273
+  baseline_external_auc: 0.8515551048005409
+  min_internal_auc: 0.8262310454877273
+  min_external_auc: 0.0
+
+experiments:
+  - id: baseline_convnext_small_5fold
+    display_name: ConvNeXt-Small 5-fold baseline
+    single_factor: true
+    changed_factor: none_baseline
+    threshold_mode: fixed
+    threshold: 0.5
+    tta_views:
+      - {name: identity, crop_pct: 1.0}
+    members:
+      - id: convnext_small_fold0
+        fold: 0
+        timm_name: convnext_small.fb_in1k
+        checkpoint_path: artifacts/checkpoints/roi-convnext-small-fb-in1k_20260514T001523Z_fold0.pt
+        channels: 5
+      - id: convnext_small_fold1
+        fold: 1
+        timm_name: convnext_small.fb_in1k
+        checkpoint_path: artifacts/checkpoints/roi-convnext-small_20260514T114057Z_fold1.pt
+        channels: 5
+      - id: convnext_small_fold2
+        fold: 2
+        timm_name: convnext_small.fb_in1k
+        checkpoint_path: artifacts/checkpoints/roi-convnext-small_20260514T114659Z_fold2.pt
+        channels: 5
+      - id: convnext_small_fold3
+        fold: 3
+        timm_name: convnext_small.fb_in1k
+        checkpoint_path: artifacts/checkpoints/roi-convnext-small_20260514T115309Z_fold3.pt
+        channels: 5
+      - id: convnext_small_fold4
+        fold: 4
+        timm_name: convnext_small.fb_in1k
+        checkpoint_path: artifacts/checkpoints/roi-convnext-small_20260514T115919Z_fold4.pt
+        channels: 5
+    external_members:
+      - id: convnext_small_fold0
+        fold: 0
+        timm_name: convnext_small.fb_in1k
+        checkpoint_path: artifacts/checkpoints/roi-convnext-small-fb-in1k_20260514T001523Z_fold0.pt
+        channels: 5
+      - id: convnext_small_fold1
+        fold: 1
+        timm_name: convnext_small.fb_in1k
+        checkpoint_path: artifacts/checkpoints/roi-convnext-small_20260514T114057Z_fold1.pt
+        channels: 5
+      - id: convnext_small_fold2
+        fold: 2
+        timm_name: convnext_small.fb_in1k
+        checkpoint_path: artifacts/checkpoints/roi-convnext-small_20260514T114659Z_fold2.pt
+        channels: 5
+      - id: convnext_small_fold3
+        fold: 3
+        timm_name: convnext_small.fb_in1k
+        checkpoint_path: artifacts/checkpoints/roi-convnext-small_20260514T115309Z_fold3.pt
+        channels: 5
+      - id: convnext_small_fold4
+        fold: 4
+        timm_name: convnext_small.fb_in1k
+        checkpoint_path: artifacts/checkpoints/roi-convnext-small_20260514T115919Z_fold4.pt
+        channels: 5
+
+  - id: tta_crop_sweep_convnext_small
+    display_name: ConvNeXt-Small crop-sweep TTA
+    single_factor: true
+    changed_factor: tta_views_only
+    threshold_mode: fixed
+    threshold: 0.5
+    tta_views:
+      - {name: identity, crop_pct: 0.90}
+      - {name: hflip, crop_pct: 0.90}
+      - {name: identity, crop_pct: 0.95}
+      - {name: hflip, crop_pct: 0.95}
+      - {name: identity, crop_pct: 1.00}
+      - {name: hflip, crop_pct: 1.00}
+    members:
+      - id: convnext_small_fold0
+        fold: 0
+        timm_name: convnext_small.fb_in1k
+        checkpoint_path: artifacts/checkpoints/roi-convnext-small-fb-in1k_20260514T001523Z_fold0.pt
+        channels: 5
+      - id: convnext_small_fold1
+        fold: 1
+        timm_name: convnext_small.fb_in1k
+        checkpoint_path: artifacts/checkpoints/roi-convnext-small_20260514T114057Z_fold1.pt
+        channels: 5
+      - id: convnext_small_fold2
+        fold: 2
+        timm_name: convnext_small.fb_in1k
+        checkpoint_path: artifacts/checkpoints/roi-convnext-small_20260514T114659Z_fold2.pt
+        channels: 5
+      - id: convnext_small_fold3
+        fold: 3
+        timm_name: convnext_small.fb_in1k
+        checkpoint_path: artifacts/checkpoints/roi-convnext-small_20260514T115309Z_fold3.pt
+        channels: 5
+      - id: convnext_small_fold4
+        fold: 4
+        timm_name: convnext_small.fb_in1k
+        checkpoint_path: artifacts/checkpoints/roi-convnext-small_20260514T115919Z_fold4.pt
+        channels: 5
+    external_members:
+      - id: convnext_small_fold0
+        fold: 0
+        timm_name: convnext_small.fb_in1k
+        checkpoint_path: artifacts/checkpoints/roi-convnext-small-fb-in1k_20260514T001523Z_fold0.pt
+        channels: 5
+      - id: convnext_small_fold1
+        fold: 1
+        timm_name: convnext_small.fb_in1k
+        checkpoint_path: artifacts/checkpoints/roi-convnext-small_20260514T114057Z_fold1.pt
+        channels: 5
+      - id: convnext_small_fold2
+        fold: 2
+        timm_name: convnext_small.fb_in1k
+        checkpoint_path: artifacts/checkpoints/roi-convnext-small_20260514T114659Z_fold2.pt
+        channels: 5
+      - id: convnext_small_fold3
+        fold: 3
+        timm_name: convnext_small.fb_in1k
+        checkpoint_path: artifacts/checkpoints/roi-convnext-small_20260514T115309Z_fold3.pt
+        channels: 5
+      - id: convnext_small_fold4
+        fold: 4
+        timm_name: convnext_small.fb_in1k
+        checkpoint_path: artifacts/checkpoints/roi-convnext-small_20260514T115919Z_fold4.pt
+        channels: 5
+
+  - id: threshold_youden_convnext_small
+    display_name: ConvNeXt-Small Youden threshold
+    single_factor: true
+    changed_factor: threshold_only
+    threshold_mode: youden
+    threshold: 0.5
+    tta_views:
+      - {name: identity, crop_pct: 1.0}
+    members:
+      - id: convnext_small_fold0
+        fold: 0
+        timm_name: convnext_small.fb_in1k
+        checkpoint_path: artifacts/checkpoints/roi-convnext-small-fb-in1k_20260514T001523Z_fold0.pt
+        channels: 5
+      - id: convnext_small_fold1
+        fold: 1
+        timm_name: convnext_small.fb_in1k
+        checkpoint_path: artifacts/checkpoints/roi-convnext-small_20260514T114057Z_fold1.pt
+        channels: 5
+      - id: convnext_small_fold2
+        fold: 2
+        timm_name: convnext_small.fb_in1k
+        checkpoint_path: artifacts/checkpoints/roi-convnext-small_20260514T114659Z_fold2.pt
+        channels: 5
+      - id: convnext_small_fold3
+        fold: 3
+        timm_name: convnext_small.fb_in1k
+        checkpoint_path: artifacts/checkpoints/roi-convnext-small_20260514T115309Z_fold3.pt
+        channels: 5
+      - id: convnext_small_fold4
+        fold: 4
+        timm_name: convnext_small.fb_in1k
+        checkpoint_path: artifacts/checkpoints/roi-convnext-small_20260514T115919Z_fold4.pt
+        channels: 5
+    external_members:
+      - id: convnext_small_fold0
+        fold: 0
+        timm_name: convnext_small.fb_in1k
+        checkpoint_path: artifacts/checkpoints/roi-convnext-small-fb-in1k_20260514T001523Z_fold0.pt
+        channels: 5
+      - id: convnext_small_fold1
+        fold: 1
+        timm_name: convnext_small.fb_in1k
+        checkpoint_path: artifacts/checkpoints/roi-convnext-small_20260514T114057Z_fold1.pt
+        channels: 5
+      - id: convnext_small_fold2
+        fold: 2
+        timm_name: convnext_small.fb_in1k
+        checkpoint_path: artifacts/checkpoints/roi-convnext-small_20260514T114659Z_fold2.pt
+        channels: 5
+      - id: convnext_small_fold3
+        fold: 3
+        timm_name: convnext_small.fb_in1k
+        checkpoint_path: artifacts/checkpoints/roi-convnext-small_20260514T115309Z_fold3.pt
+        channels: 5
+      - id: convnext_small_fold4
+        fold: 4
+        timm_name: convnext_small.fb_in1k
+        checkpoint_path: artifacts/checkpoints/roi-convnext-small_20260514T115919Z_fold4.pt
+        channels: 5

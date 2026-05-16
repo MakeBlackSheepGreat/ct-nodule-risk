@@ -1,0 +1,21 @@
+model:
+  family: roi_2p5d_convnext_small
+  timm_name: convnext_small.fb_in1k
+  version_prefix: roi-convnext-small-from3d
+  image_size: 224
+  channels: 5
+  pretrained: true
+
+data:
+  roi_dir: data/processed/roi_2p5d_from_3d_npz
+  roi_dataset_csv: data/processed/metadata/lidc_roi_2p5d_from_3d_dataset.csv
+  split_csv: data/interim/splits/lidc_patient_5fold.csv
+  label_column: binary_label
+
+training:
+  fold: 0
+  epochs: 12
+  batch_size: 4
+  learning_rate: 0.00005
+  early_stopping_patience: 4
+  amp: true

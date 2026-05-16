@@ -1,0 +1,81 @@
+experiment:
+  name: auc_optimization_fold0
+  output_dir: artifacts/reports/auc_optimization_fold0
+  summary_json: artifacts/reports/auc_optimization_fold0_comparison.json
+  summary_md: artifacts/reports/auc_optimization_fold0_comparison.md
+  summary_csv: artifacts/reports/auc_optimization_fold0_comparison.csv
+  boundary: >
+    Internal LIDC patient-level fold-0 validation only. This is an AUC
+    optimization screen for model selection and must not be treated as LDNb
+    external performance.
+
+data:
+  roi_dataset_csv: data/processed/metadata/lidc_roi_dataset.csv
+  fold: 0
+
+defaults:
+  channels: 5
+  batch_size: 16
+  device_policy: auto
+
+members:
+  - id: convnext_small_fb
+    display_name: ConvNeXt-Small FB
+    timm_name: convnext_small.fb_in1k
+    checkpoint_path: artifacts/checkpoints/roi-convnext-small-fb-in1k_20260514T001523Z_fold0.pt
+    channels: 5
+
+  - id: convnext_tiny_fb
+    display_name: ConvNeXt-Tiny FB
+    timm_name: convnext_tiny.fb_in1k
+    checkpoint_path: artifacts/checkpoints/roi-convnext-tiny-fb-in1k_20260514T000528Z_fold0.pt
+    channels: 5
+
+  - id: convnext_femto
+    display_name: ConvNeXt-Femto
+    timm_name: convnext_femto.d1_in1k
+    checkpoint_path: artifacts/checkpoints/roi-convnext-femto-d1_20260513T235242Z_fold0.pt
+    channels: 5
+
+  - id: convnext_tiny_in12k
+    display_name: ConvNeXt-Tiny IN12K
+    timm_name: convnext_tiny.in12k_ft_in1k
+    checkpoint_path: artifacts/checkpoints/roi-convnext-tiny-in12k-ft-in1k_20260514T000924Z_fold0.pt
+    channels: 5
+
+  - id: convnext_atto
+    display_name: ConvNeXt-Atto
+    timm_name: convnext_atto.d2_in1k
+    checkpoint_path: artifacts/checkpoints/roi-convnext-atto-d2_20260513T235000Z_fold0.pt
+    channels: 5
+
+  - id: convnext_pico
+    display_name: ConvNeXt-Pico
+    timm_name: convnext_pico.d1_in1k
+    checkpoint_path: artifacts/checkpoints/roi-convnext-pico-d1_20260513T235530Z_fold0.pt
+    channels: 5
+
+ensembles:
+  - id: top2_mean
+    display_name: Top-2 mean
+    members: [convnext_small_fb, convnext_tiny_fb]
+    method: mean
+
+  - id: top3_mean
+    display_name: Top-3 mean
+    members: [convnext_small_fb, convnext_tiny_fb, convnext_femto]
+    method: mean
+
+  - id: top4_mean
+    display_name: Top-4 mean
+    members: [convnext_small_fb, convnext_tiny_fb, convnext_femto, convnext_tiny_in12k]
+    method: mean
+
+  - id: top6_mean
+    display_name: Top-6 mean
+    members: [convnext_small_fb, convnext_tiny_fb, convnext_femto, convnext_tiny_in12k, convnext_atto, convnext_pico]
+    method: mean
+
+tta:
+  enabled: true
+  transforms: [identity, hflip, vflip]

@@ -1,0 +1,11 @@
+paths:
+  lndb_labeled_manifest_csv: data/interim/benchmark/lndb_labeled_manifest.csv
+  output_npz_dir: data/processed/lndb_roi_npz
+  output_png_dir: data/processed/lndb_roi_png
+  metadata_dir: data/processed/metadata
+
+roi:
+  image_size: 224
+  channels: 5
+  window_center: -600
+  window_width: 1500

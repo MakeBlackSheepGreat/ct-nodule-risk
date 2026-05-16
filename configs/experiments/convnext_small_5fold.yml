@@ -1,0 +1,22 @@
+experiment:
+  name: convnext_small_5fold
+  model_name: ConvNeXt-Small FB
+  output_dir: artifacts/reports/convnext_small_5fold
+  summary_json: artifacts/reports/convnext_small_5fold_summary.json
+  summary_md: artifacts/reports/convnext_small_5fold_summary.md
+  summary_csv: artifacts/reports/convnext_small_5fold_summary.csv
+  base_config: configs/train/roi_2p5d_convnext_small.yml
+  boundary: >
+    Internal LIDC patient-level 5-fold validation. This improves robustness
+    evidence for the current 2.5D mainline but is not LDNb external validation.
+
+training:
+  folds: [0, 1, 2, 3, 4]
+  epochs: 5
+  batch_size: 4
+  learning_rate: 0.00005
+  amp: true
+  skip_existing: true
+
+existing_reports:
+  "0": artifacts/reports/convnext_family_fold0/convnext_small_fb_in1k_fold0.json

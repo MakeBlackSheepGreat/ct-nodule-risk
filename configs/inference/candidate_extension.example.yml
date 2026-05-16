@@ -1,0 +1,9 @@
+runtime:
+  candidate_detection_enabled: false
+  full_ct_direct_classification: blocked
+  min_candidate_confidence: 0.5
+  require_roi_or_mask: true
+
+handoff:
+  accepted_input_type: candidate_package
+  classifier_runtime: configs/inference/demo.yml

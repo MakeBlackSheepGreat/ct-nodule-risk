@@ -1,0 +1,3 @@
+case_id,label,input_path,input_type,allowed_for_release
+lidc_idri_0001,LIDC-IDRI-0001 本地 133 张 DICOM 序列,LIDC-IDRI/lidc_idri/LIDC-IDRI-0001/1.3.6.1.4.1.14519.5.2.1.6279.6001.298806137288633453246975630178/1.3.6.1.4.1.14519.5.2.1.6279.6001.179049373636438705059720603192,dicom_series,false
+ui_dicom_fixture,合成 DICOM 兜底示例,artifacts/tmp/ui_dicom_fixture,dicom_series,true

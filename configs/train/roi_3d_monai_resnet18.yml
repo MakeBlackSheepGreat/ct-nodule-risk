@@ -1,0 +1,30 @@
+model:
+  family: roi_3d_monai_resnet18
+  version_prefix: roi-3d-monai-resnet18
+  spatial_dims: 3
+  input_channels: 1
+  patch_depth: 64
+  patch_height: 128
+  patch_width: 128
+  pretrained: false
+
+data:
+  roi_volume_dir: data/processed/roi_volume_1mm_npz
+  roi_volume_dataset_csv: data/processed/metadata/lidc_roi_volume_1mm_dataset.csv
+  split_csv: data/interim/splits/lidc_patient_5fold.csv
+  label_column: label
+
+training:
+  fold: 0
+  epochs: 30
+  batch_size: 1
+  gradient_accumulation_steps: 4
+  learning_rate: 0.0001
+  weight_decay: 0.0001
+  warmup_epochs: 2
+  amp: true
+  num_workers: 0
+
+notes:
+  status: formal_1mm_fold0_candidate
+  promotion_gate: Requires 1mm spacing audit, contour-mask coverage gate, leakage check, fold-0 training report, threshold sweep, and error analysis before promotion.

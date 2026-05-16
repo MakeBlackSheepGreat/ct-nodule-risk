@@ -1,0 +1,10 @@
+{
+  "case_id": "fixture_roi_package_001",
+  "patient_id": "fixture_patient_roi_pkg",
+  "input_type": "roi_package",
+  "permitted_use": "fixture_test",
+  "roi_path": "../roi_example.png",
+  "label": 1,
+  "uncertainty_status": "clean",
+  "metadata_deidentified": true
+}

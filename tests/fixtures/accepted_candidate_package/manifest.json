@@ -1,0 +1,17 @@
+{
+  "case_id": "fixture_candidate_package_001",
+  "patient_id": "fixture_patient_candidate_pkg",
+  "input_type": "candidate_package",
+  "permitted_use": "fixture_test",
+  "candidate_quality": "accepted",
+  "candidates": [
+    {
+      "candidate_id": "fixture_candidate_001",
+      "roi_path": "../roi_example.png",
+      "center_xyz": [32.0, 32.0, 0.0],
+      "diameter_mm": 8.0,
+      "confidence": 0.9
+    }
+  ],
+  "metadata_deidentified": true
+}
