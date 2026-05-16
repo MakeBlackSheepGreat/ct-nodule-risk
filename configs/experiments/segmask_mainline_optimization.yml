@@ -1,0 +1,123 @@
+experiment:
+  name: segmask_mainline_optimization
+  runtime_config: configs/inference/demo.yml
+  base_train_config: configs/train/roi_2p5d_convnext_small_segmask.yml
+  output_dir: artifacts/reports/segmask_mainline_optimization
+  summary_json: artifacts/reports/segmask_mainline_optimization_summary.json
+  summary_md: artifacts/reports/segmask_mainline_optimization_summary.md
+  summary_csv: artifacts/reports/segmask_mainline_optimization_summary.csv
+  boundary: >
+    Sequential single-factor optimization for the 6-channel project mainline.
+    LIDC is the only source for training, threshold selection, and calibration.
+    LDNb labeled ROI is frozen external-style robustness validation only.
+
+model:
+  timm_name: convnext_small.fb_in1k
+  channels: 6
+
+data:
+  lidc_roi_dataset_csv: data/processed/metadata/lidc_roi_2p5d_segmask_dataset.csv
+  lndb_labeled_roi_metadata_csv: data/processed/metadata/lndb_labeled_roi_segmask_preprocessed.csv
+  folds: [0, 1, 2, 3, 4]
+
+defaults:
+  batch_size: 16
+  device_policy: auto
+  sensitivity_drop_tolerance: 0.03
+  tta_views:
+    - {name: identity, crop_pct: 0.90}
+    - {name: hflip, crop_pct: 0.90}
+    - {name: identity, crop_pct: 0.95}
+    - {name: hflip, crop_pct: 0.95}
+    - {name: identity, crop_pct: 1.00}
+    - {name: hflip, crop_pct: 1.00}
+
+training:
+  skip_existing: true
+
+training_variants:
+  - id: focal_loss
+    display_name: focal loss
+    changed_factor: loss_only
+    training:
+      epochs: 12
+      batch_size: 4
+      learning_rate: 0.00005
+      loss: focal
+      focal_gamma: 2.0
+      amp: true
+
+  - id: balanced_sampler
+    display_name: class-balanced sampler
+    changed_factor: sampler_only
+    training:
+      epochs: 12
+      batch_size: 4
+      learning_rate: 0.00005
+      balanced_sampler: true
+      amp: true
+
+  - id: label_smoothing
+    display_name: label smoothing
+    changed_factor: label_smoothing_only
+    training:
+      epochs: 12
+      batch_size: 4
+      learning_rate: 0.00005
+      label_smoothing: 0.05
+      amp: true
+
+  - id: mixup
+    display_name: mixup
+    changed_factor: mixup_only
+    training:
+      epochs: 12
+      batch_size: 4
+      learning_rate: 0.00005
+      mixup_alpha: 0.2
+      amp: true
+
+  - id: cutmix
+    display_name: cutmix
+    changed_factor: cutmix_only
+    training:
+      epochs: 12
+      batch_size: 4
+      learning_rate: 0.00005
+      cutmix_alpha: 0.2
+      amp: true
+
+  - id: warmup_cosine
+    display_name: warmup cosine
+    changed_factor: schedule_only
+    training:
+      epochs: 12
+      batch_size: 4
+      learning_rate: 0.00005
+      scheduler: warmup_cosine
+      warmup_epochs: 2
+      early_stopping_patience: 4
+      amp: true
+
+  - id: ema
+    display_name: EMA
+    changed_factor: ema_only
+    training:
+      epochs: 12
+      batch_size: 4
+      learning_rate: 0.00005
+      ema_decay: 0.995
+      early_stopping_patience: 4
+      amp: true
+
+  - id: swa
+    display_name: SWA
+    changed_factor: swa_only
+    training:
+      epochs: 12
+      batch_size: 4
+      learning_rate: 0.00005
+      swa_start_epoch: 8
+      swa_lr: 0.00001
+      early_stopping_patience: 4
+      amp: true

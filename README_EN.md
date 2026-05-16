@@ -13,17 +13,17 @@ Research prototype only. This result is not a clinical diagnosis and must not re
 | Area | Status | Conclusion |
 | --- | --- | --- |
 | Demo / Benchmark | React/TypeScript demo and benchmark are runnable | The demo calls `CTNoduleInferenceService` through FastAPI; benchmark still uses `configs/inference/demo.yml` directly |
-| Demo runtime | 2.5D ROI ConvNeXt-Small plus ROI mask as the sixth channel | Merged into `roi-2p5d-convnext-small-segmask-fold0-demo-v1`; this is a fold0 demo candidate, not a formal 5-fold claim |
+| Project mainline runtime | 2.5D ROI ConvNeXt-Small plus ROI mask as the sixth channel | `roi-2p5d-convnext-small-segmask-mainline-mixup-blend` is the current demo mainline: original 6-channel fold0 plus mixup fold0, 50/50 weighted |
 | 2.5D single models | Fold0 sweep completed | ConvNeXt-Small fold0 AUC `0.8183` |
 | 2.5D robustness | ConvNeXt-Small 5-fold completed | AUC mean `0.8262`, std `0.0079` |
-| Single-factor AUC optimization | Three-stage LIDC/LDNb ablation completed | threshold/calibration, light augmentation, and schedule were all promoted in sequence |
+| 6-channel mainline optimization | Operating point merged; mixup blend merged | Direct mixup was not enough, but a 50/50 original + mixup blend passed the gate and is now runtime |
 | 3D data | Formal 1mm ROI volume gate passed | Uniform spacing, shape, contour masks, and no leakage |
 | 3D models | Two fold0 models completed | ResNet18 AUC `0.7777`, DenseNet121 AUC `0.7422`; later training was stopped |
 | ROI segmenter | Fold0 lightweight U-Net training completed | LIDC contour-derived ROI mask Dice `0.8491`; wired into demo visualization |
-| ROI mask classification ablation | Fold0 + LDNb frozen validation completed | The 6-channel mask candidate improved fold0 internal and LDNb labeled AUC over the same-source 5-channel control and is now wired into the demo UI |
+| ROI mask classification ablation | Fold0 + LDNb frozen validation completed | The 6-channel mask model improved fold0 internal and LDNb labeled AUC over the same-source 5-channel control and is now the project mainline |
 | DICOM demo input | Single `.dcm` and DICOM folder upload are supported | The demo now shows lung-aware candidate localization, trained ROI segmentation, candidate-mask previews, and Grad-CAM before the 2.5D mainline classifier; locations require human review |
 | Full CT direct grading | Still not a formal claim | Full-volume direct grading is not claimed without a validated candidate detection or segmentation gate |
-| LDNb external validation | labeled ROI frozen evaluation completed | Current 6-channel demo: AUC `0.8509`, F1 `0.5846`; `503` labeled ROI rows; the test split is unlabeled and has no AUC/F1 |
+| LDNb external validation | labeled ROI frozen evaluation completed | Current mixup-blend demo: AUC `0.8726`, F1 `0.6069`, sensitivity `0.6471`, specificity `0.9241`; `503` labeled ROI rows |
 
 LDNb labeled results are external-style robustness validation only. They are not used for training, threshold selection, ensemble weighting, or reverse tuning. LDNb test has no labels, so it cannot produce AUC/F1. No result is clinical evidence.
 
@@ -148,17 +148,24 @@ Build report: `artifacts/reports/segmask_classification/segmask_dataset_build_re
 
 ## Runtime Mainline
 
-Current runtime config:
+Current demo runtime config, synchronized with `configs/inference/demo.yml`:
 
 ```yaml
 runtime:
-  model_version: roi-2p5d-convnext-small-segmask-fold0-demo-v1
+  model_version: roi-2p5d-convnext-small-segmask-mainline-mixup-blend
   model_family: roi_2p5d_convnext_small_segmask
   input_channels: 6
   base_input_channels: 5
+  candidate_roi_channels: 5
+  candidate_localization_method: lung_aware_connected_component_v1
+  segmentation_enabled: true
+  segmenter_model_family: roi_2p5d_unet_segmenter
+  segmenter_checkpoint: artifacts/checkpoints/roi-2p5d-unet-segmenter_fold0_best.pt
+  segmenter_threshold: 0.5
   classification_mask_channel_enabled: true
-  threshold: 0.4
-  threshold_source: "segmask_fold0_candidate_reuses_v6_operating_threshold"
+  classification_mask_channel_source: "roi_2p5d_unet_segmenter_binary_mask"
+  threshold: 0.3
+  threshold_source: "candidate_blend:mixup_blend0.50_platt_best_f1"
   tta_views:
     - {name: identity, crop_pct: 0.90}
     - {name: hflip, crop_pct: 0.90}
@@ -167,21 +174,37 @@ runtime:
     - {name: identity, crop_pct: 1.00}
     - {name: hflip, crop_pct: 1.00}
   calibration:
-    method: identity
-    status: disabled_for_fold0_segmask_demo_candidate
+    method: platt
+    a: 0.8642214634316767
+    b: -0.5131094687465018
+    status: fitted_lidc_oof_only
   model_members:
-    - fold0 ConvNeXt-Small 6-channel ROI mask checkpoint
+    - id: convnext_small_segmask_fold0
+      fold: 0
+      timm_name: convnext_small.fb_in1k
+      checkpoint_path: artifacts/checkpoints/roi-convnext-small-segmask_20260515T154203Z_fold0.pt
+      channels: 6
+    - id: roi-convnext-small-segmask_20260516T161954Z_fold0
+      fold: 0
+      timm_name: convnext_small.fb_in1k
+      checkpoint_path: artifacts/checkpoints/roi-convnext-small-segmask_20260516T161954Z_fold0.pt
+      channels: 6
+  member_weight_source: "candidate_blend"
+  member_weights:
+    - 0.5
+    - 0.5
 ```
 
 Why this is the mainline:
 
 - ConvNeXt-Small is the best fold0 single downloadable backbone on the current 2.5D ROI pipeline.
 - ConvNeXt-Small completed 5-fold internal validation and is more stable than the previous ConvNeXt-Tiny run.
-- Single-factor ablation now includes threshold/calibration, light augmentation, and schedule, all promoted in sequence after frozen external checks.
-- The current runtime uses Platt calibration with a Youden-selected operating point, mild intensity augmentation, and the longer early-stopping schedule.
+- The current demo runtime uses threshold `0.3` from `candidate_blend:mixup_blend0.50_platt_best_f1`; calibration is Platt fitted on LIDC OOF-style scores only.
+- DICOM candidate localization uses `lung_aware_connected_component_v1`. It generates reviewable candidate ROIs and warnings, but it is not a full-CT direct classifier.
 - ROI segmentation visualization now uses a fold0 2.5D U-Net trained on LIDC contour-derived masks. It segments ROI crops and is not a full CT candidate detector.
 - Per the current demo request, the runtime now uses a 6-channel ROI mask classifier: five CT slices plus one binary mask generated by the ROI U-Net.
-- This changes the demo and UI mainline only. The formal 5-fold reference remains `roi-2p5d-convnext-small-5fold-tta-mainline-v6` until the 6-channel route completes 5-fold, calibration, and external review.
+- This is the project mainline for the demo system. The 5-channel 5-fold model remains a historical baseline for comparison.
+- Direct mixup was not promoted because its fixed-threshold F1 dropped, but a 50/50 original + mixup blend passed the gate: LDNb AUC improves from `0.8509` to `0.8726` while F1, sensitivity, and specificity stay at the operating-point baseline.
 - The repaired 3D pipeline is valid, but 3D model evidence is incomplete and remains outside the mainline.
 
 ### ROI Segmenter
@@ -226,9 +249,9 @@ Only one variable changed in this test: ConvNeXt-Small input changed from five C
 | 5-channel control | runtime TTA | LIDC fold0 | 0.8248 | 0.7249 | 0.8297 | 0.6533 | 0.7099 |
 | 6-channel mask | runtime TTA | LIDC fold0 | 0.8452 | 0.7739 | 0.7276 | 0.8055 | 0.7231 |
 | 5-channel control | runtime TTA | LDNb labeled | 0.8336 | 0.8270 | 0.6765 | 0.8506 | 0.5140 |
-| 6-channel mask | runtime TTA | LDNb labeled | 0.8509 | 0.8926 | 0.5588 | 0.9448 | 0.5846 |
+| 6-channel mask before operating-point tuning | runtime TTA | LDNb labeled | 0.8509 | 0.8926 | 0.5588 | 0.9448 | 0.5846 |
 
-Conclusion: adding the ROI mask channel improved AUC and F1 on both fold0 internal validation and frozen LDNb labeled validation, and it strongly improved specificity. The tradeoff is lower sensitivity. It is now merged into the demo runtime and UI as a fold0 demo candidate, but it is still not a final formal 5-fold performance claim. After the demo merge, the LDNb labeled external-style validation reports AUC `0.8509`, Accuracy `0.8926`, Sensitivity `0.5588`, Specificity `0.9448`, and F1 `0.5846`.
+Conclusion: adding the ROI mask channel improved AUC and F1 on both fold0 internal validation and frozen LDNb labeled validation, and it strongly improved specificity. The tradeoff before threshold tuning was lower sensitivity. It is now the formal mainline for this demo project. After operating-point tuning and the mixup blend merge, LDNb labeled AUC is `0.8726`, F1 is `0.6069`, sensitivity is `0.6471`, and specificity remains high at `0.9241`.
 
 ## 2.5D Results
 
@@ -267,7 +290,7 @@ artifacts/reports/convnext_family_fold0/
 
 | Rank | Model | Backbone | AUC | Main finding |
 | ---: | --- | --- | ---: | --- |
-| 1 | ConvNeXt-Small FB | `convnext_small.fb_in1k` | 0.8183 | current runtime mainline |
+| 1 | ConvNeXt-Small FB | `convnext_small.fb_in1k` | 0.8183 | current demo backbone reference |
 | 2 | ConvNeXt-Tiny FB | `convnext_tiny.fb_in1k` | 0.8112 | useful ensemble member |
 | 3 | ConvNeXt-Femto | `convnext_femto.d1_in1k` | 0.8106 | stable small model |
 | 4 | ConvNeXt-Tiny IN12K | `convnext_tiny.in12k_ft_in1k` | 0.8000 | candidate |
@@ -294,7 +317,7 @@ artifacts/reports/auc_optimization_fold0_comparison.json
 | 4 | ConvNeXt-Tiny FB | single + TTA | 0.8285 | 0.7566 | 0.6080 | 0.8651 | 0.6783 |
 | 5 | ConvNeXt-Small FB | single + TTA | 0.8227 | 0.7662 | 0.6222 | 0.8714 | 0.6919 |
 
-The fold0 TTA plus soft-vote screen shows ConvNeXt-family fusion potential, but the current runtime does not use the Top-2 mixed-model ensemble. The promoted runtime uses the more conservative ConvNeXt-Small 5-fold + crop-sweep TTA single-factor variant.
+The fold0 TTA plus soft-vote screen shows ConvNeXt-family fusion potential, but the current demo runtime does not use the Top-2 mixed-model ensemble. This section is kept as historical optimization evidence for the 5-channel reference route.
 
 ### ConvNeXt-Small 5-Fold
 
@@ -369,11 +392,11 @@ The demo has been rebuilt as a screenshot-style clinical imaging panel matching 
 
 - The top bar uses a lung icon, long Chinese title, English subtitle, model card, dataset card, and tool icons.
 - The left side keeps two fixed cards: `Data Import And Model Settings` and `Analysis Result And Risk Assessment`; it still supports a single `.dcm`, a DICOM folder, and local demo cases.
-- The right side is fixed as the main CT viewer: vertical slice thumbnails, primary candidate slice, tool rail, and layer controls.
-- The middle row shows segmentation, Grad-CAM, and a 3D reconstruction placeholder; the bottom row shows risk-factor bars, model probability distribution, and inference log.
+- The right side is now candidate navigation plus the selected candidate view: a candidate-location rail and Top candidate list on the left, and the selected candidate image in the main panel. Viewer tools and the 3D placeholder have been removed.
+- The evidence row shows segmentation and Grad-CAM only; the bottom row shows risk-factor bars, model probability distribution, and inference log, followed by a candidate-details expander.
 - The UI only renders the result returned by `CTNoduleInferenceService.diagnose_dicom_series()` and does not duplicate thresholding, grading, warning, or candidate-selection logic.
-- The current demo runtime is `roi-2p5d-convnext-small-segmask-fold0-demo-v1`: five 2.5D CT ROI slices plus one ROI U-Net mask channel are passed to the ConvNeXt-Small classifier.
-- DICOM candidate localization is still lung-aware heuristic localization. ROI U-Net is candidate-ROI segmentation evidence, Grad-CAM is classifier attention, and the 3D reconstruction panel is a visual placeholder, not a full-CT detection or true 3D segmentation claim.
+- The current demo runtime is `roi-2p5d-convnext-small-segmask-mainline-mixup-blend`: five 2.5D CT ROI slices plus one ROI U-Net mask channel are passed to two ConvNeXt-Small members with 50/50 weights, then Platt calibration and the `0.3` operating threshold are applied.
+- DICOM candidate localization is still lung-aware heuristic localization. ROI U-Net is candidate-ROI segmentation evidence and Grad-CAM is classifier attention; the current UI does not provide full viewer tooling or 3D reconstruction, and it is not a full-CT detection or true 3D segmentation claim.
 
 Benchmark supports fixed-manifest batch inference, per-sample prediction CSV, AUC, Accuracy, Sensitivity, Specificity, Precision, F1, confusion matrix, ROC, PR, threshold analysis, failure summary, artifact manifest, and demo-vs-benchmark consistency checks.
 
@@ -413,7 +436,7 @@ Current ablation conclusion:
 | Training schedule | `sched_longer_earlystop` | longer schedule + early stopping | 0.8387 | 0.8781 | 0.5954 | promoted |
 | Rejected candidates | `aug_combined_light`, `sched_warmup_cosine`, `sched_discriminative_lr` | combined or stronger schedules | n/a | n/a | n/a | rejected |
 
-The runtime authority is now `configs/inference/demo.yml` with `roi-2p5d-convnext-small-5fold-tta-mainline-v6`.
+The project runtime authority is `configs/inference/demo.yml`; the 5-channel 5-fold route remains a comparison baseline.
 
 Consistency check:
 
@@ -505,14 +528,14 @@ Do not commit:
 
 ## Known Issues
 
-1. The old fixed-0.5 baseline has been replaced by the calibrated `0.4` operating point, but historical ConvNeXt-Tiny or fold0-only records may still exist. Use `configs/inference/demo.yml` and the latest three-stage ablation report as authority.
-2. Runtime now includes threshold/calibration, light augmentation, and schedule; future experiments should keep a strict single-factor boundary.
+1. The current project mainline is the 6-channel segmask runtime in `configs/inference/demo.yml`; the 5-channel route is kept as a historical comparison baseline.
+2. The 6-channel training-side ablations in `artifacts/reports/segmask_mainline_optimization_summary.md` are all report-only drops; future experiments should keep the same strict single-factor gate.
 3. ConvNeXt V2 direct fine-tuning mostly collapsed to one-class predictions and needs a different training strategy.
 4. The 3D data is valid, but 3D model evidence is incomplete.
 5. LDNb test is unlabeled and cannot report AUC/F1; LDNb labeled must first be converted into ROI and used only as frozen external robustness validation.
 
 ## Next Steps
 
-1. Re-run the smoke benchmark so the report model version matches the new runtime.
+1. Re-run or extend benchmark artifacts only after the runtime gate changes again.
 2. If more 2.5D optimization is needed, add new single-factor candidates instead of mixing variables.
 3. Keep Top-2 ConvNeXt soft-vote, ConvNeXt V2, and 3D as separate branches until there is stronger evidence.

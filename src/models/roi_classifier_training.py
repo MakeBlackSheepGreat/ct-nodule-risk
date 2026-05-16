@@ -245,16 +245,86 @@ def _make_dataloader(
     batch_size: int,
     shuffle: bool,
     augmentation: AugmentationConfig | None = None,
+    sampler: Any | None = None,
 ):
     import torch
 
     return torch.utils.data.DataLoader(
         RoiNpzDataset(rows, channels, augmentation=augmentation),
         batch_size=batch_size,
-        shuffle=shuffle,
+        shuffle=shuffle if sampler is None else False,
+        sampler=sampler,
         num_workers=0,
         pin_memory=torch.cuda.is_available(),
     )
+
+
+def _soft_targets(labels, num_classes: int, label_smoothing: float = 0.0):
+    import torch
+
+    targets = torch.nn.functional.one_hot(labels, num_classes=num_classes).to(dtype=torch.float32)
+    if label_smoothing <= 0:
+        return targets
+    return targets * (1.0 - label_smoothing) + label_smoothing / float(num_classes)
+
+
+def _soft_classification_loss(logits, targets, class_weights=None, *, loss_name: str = "cross_entropy", focal_gamma: float = 2.0):
+    import torch
+
+    log_probs = torch.nn.functional.log_softmax(logits, dim=1)
+    probs = torch.exp(log_probs)
+    weighted_targets = targets
+    if class_weights is not None:
+        weighted_targets = targets * class_weights.unsqueeze(0)
+    per_sample = -(weighted_targets * log_probs).sum(dim=1)
+    if loss_name == "focal":
+        pt = (targets * probs).sum(dim=1).clamp(min=1e-6, max=1.0)
+        per_sample = ((1.0 - pt) ** focal_gamma) * per_sample
+    elif loss_name not in {"cross_entropy", "ce"}:
+        raise ValueError(f"Unsupported classification loss: {loss_name}")
+    return per_sample.mean()
+
+
+def _mixed_batch(images, labels, *, mixup_alpha: float, cutmix_alpha: float, label_smoothing: float):
+    import torch
+
+    num_classes = 2
+    targets = _soft_targets(labels, num_classes=num_classes, label_smoothing=label_smoothing)
+    if mixup_alpha <= 0 and cutmix_alpha <= 0:
+        return images, targets, "none"
+    use_cutmix = cutmix_alpha > 0 and (mixup_alpha <= 0 or float(torch.rand(())) < 0.5)
+    alpha = cutmix_alpha if use_cutmix else mixup_alpha
+    beta = torch.distributions.Beta(float(alpha), float(alpha))
+    lam = float(beta.sample().to(images.device).item())
+    index = torch.randperm(images.size(0), device=images.device)
+    mixed_targets = lam * targets + (1.0 - lam) * targets[index]
+    if not use_cutmix:
+        return lam * images + (1.0 - lam) * images[index], mixed_targets, "mixup"
+
+    _, _, height, width = images.shape
+    cut_ratio = float((1.0 - lam) ** 0.5)
+    cut_h = max(1, int(height * cut_ratio))
+    cut_w = max(1, int(width * cut_ratio))
+    center_y = int(torch.randint(0, height, ()).item())
+    center_x = int(torch.randint(0, width, ()).item())
+    y1 = max(0, center_y - cut_h // 2)
+    y2 = min(height, center_y + cut_h // 2)
+    x1 = max(0, center_x - cut_w // 2)
+    x2 = min(width, center_x + cut_w // 2)
+    mixed = images.clone()
+    mixed[:, :, y1:y2, x1:x2] = images[index, :, y1:y2, x1:x2]
+    adjusted_lam = 1.0 - ((y2 - y1) * (x2 - x1) / float(height * width))
+    mixed_targets = adjusted_lam * targets + (1.0 - adjusted_lam) * targets[index]
+    return mixed, mixed_targets, "cutmix"
+
+
+def _balanced_sampler(rows: list[dict[str, Any]]):
+    import torch
+
+    labels = [int(row["label"]) for row in rows]
+    class_counts = np.bincount(labels, minlength=2)
+    sample_weights = [1.0 / max(1, class_counts[label]) for label in labels]
+    return torch.utils.data.WeightedRandomSampler(sample_weights, num_samples=len(sample_weights), replacement=True)
 
 
 def _evaluate(model, loader, device: str) -> dict[str, Any]:
@@ -333,6 +403,15 @@ def train_roi_classifier(
     learning_rate = float(train_cfg.get("learning_rate", 5e-5))
     weight_decay = float(train_cfg.get("weight_decay", 1e-4))
     label_smoothing = float(train_cfg.get("label_smoothing", 0.0))
+    loss_name = str(train_cfg.get("loss", "cross_entropy"))
+    focal_gamma = float(train_cfg.get("focal_gamma", 2.0))
+    class_weighting = str(train_cfg.get("class_weighting", "balanced"))
+    balanced_sampler_enabled = bool(train_cfg.get("balanced_sampler", False))
+    mixup_alpha = float(train_cfg.get("mixup_alpha", 0.0))
+    cutmix_alpha = float(train_cfg.get("cutmix_alpha", 0.0))
+    ema_decay = float(train_cfg.get("ema_decay", 0.0) or 0.0)
+    swa_start_epoch = int(train_cfg.get("swa_start_epoch", 0) or 0)
+    swa_lr = float(train_cfg.get("swa_lr", learning_rate))
     early_stopping_patience = int(train_cfg.get("early_stopping_patience", 0))
     scheduler_name = str(train_cfg.get("scheduler", "none"))
     warmup_epochs = int(train_cfg.get("warmup_epochs", 0))
@@ -363,10 +442,9 @@ def train_roi_classifier(
     class_counts = np.bincount([int(row["label"]) for row in train_rows], minlength=2)
     class_weights = class_counts.sum() / np.maximum(class_counts, 1)
     class_weights = class_weights / class_weights.mean()
-    loss_fn = torch.nn.CrossEntropyLoss(
-        weight=torch.tensor(class_weights, dtype=torch.float32, device=device),
-        label_smoothing=label_smoothing,
-    )
+    class_weight_tensor = None
+    if class_weighting != "none":
+        class_weight_tensor = torch.tensor(class_weights, dtype=torch.float32, device=device)
     head_lr = train_cfg.get("head_learning_rate")
     backbone_lr = train_cfg.get("backbone_learning_rate")
     if head_lr is not None and backbone_lr is not None:
@@ -398,8 +476,17 @@ def train_roi_classifier(
     amp_enabled = bool(train_cfg.get("amp", True)) and device == "cuda"
     scaler = torch.amp.GradScaler("cuda", enabled=amp_enabled)
     train_augmentation = augmentation_config(train_cfg.get("augmentation", {}))
-    train_loader = _make_dataloader(train_rows, channels, batch_size, shuffle=True, augmentation=train_augmentation)
+    sampler = _balanced_sampler(train_rows) if balanced_sampler_enabled else None
+    train_loader = _make_dataloader(train_rows, channels, batch_size, shuffle=True, augmentation=train_augmentation, sampler=sampler)
     val_loader = _make_dataloader(val_rows, channels, batch_size, shuffle=False)
+    ema_state = None
+    if ema_decay > 0:
+        ema_state = {key: value.detach().clone() for key, value in model.state_dict().items()}
+    swa_model = None
+    swa_scheduler = None
+    if swa_start_epoch > 0:
+        swa_model = torch.optim.swa_utils.AveragedModel(model)
+        swa_scheduler = torch.optim.swa_utils.SWALR(optimizer, swa_lr=swa_lr)
 
     history: list[dict[str, Any]] = []
     best_state_dict = None
@@ -415,15 +502,39 @@ def train_roi_classifier(
             labels = labels.to(device)
             optimizer.zero_grad(set_to_none=True)
             with torch.amp.autocast("cuda", enabled=amp_enabled):
-                logits = model(images)
-                loss = loss_fn(logits, labels)
+                images_for_loss, targets, _ = _mixed_batch(
+                    images,
+                    labels,
+                    mixup_alpha=mixup_alpha,
+                    cutmix_alpha=cutmix_alpha,
+                    label_smoothing=label_smoothing,
+                )
+                logits = model(images_for_loss)
+                loss = _soft_classification_loss(
+                    logits,
+                    targets.to(device),
+                    class_weight_tensor,
+                    loss_name=loss_name,
+                    focal_gamma=focal_gamma,
+                )
             scaler.scale(loss).backward()
             scaler.step(optimizer)
             scaler.update()
+            if ema_state is not None:
+                model_state = model.state_dict()
+                for key, value in model_state.items():
+                    if ema_state[key].is_floating_point():
+                        ema_state[key].mul_(ema_decay).add_(value.detach(), alpha=1.0 - ema_decay)
+                    else:
+                        ema_state[key].copy_(value.detach())
             running_loss += float(loss.item()) * labels.numel()
             seen += labels.numel()
         val_report = _evaluate(model, val_loader, device)
-        if scheduler is not None:
+        if swa_model is not None and epoch >= swa_start_epoch:
+            swa_model.update_parameters(model)
+            if swa_scheduler is not None:
+                swa_scheduler.step()
+        elif scheduler is not None:
             scheduler.step()
         val_auc = val_report["metrics"].get("auc")
         if val_auc is not None and float(val_auc) > best_auc:
@@ -447,6 +558,11 @@ def train_roi_classifier(
 
     if best_state_dict is not None:
         model.load_state_dict(best_state_dict)
+    if swa_model is not None and swa_start_epoch <= epochs:
+        torch.optim.swa_utils.update_bn(train_loader, swa_model, device=device)
+        model.load_state_dict(swa_model.module.state_dict())
+    elif ema_state is not None:
+        model.load_state_dict(ema_state)
 
     train_report = _evaluate(model, _make_dataloader(train_rows, channels, batch_size, shuffle=False), device)
     val_report = _evaluate(model, val_loader, device)
@@ -488,6 +604,15 @@ def train_roi_classifier(
         "learning_rate": learning_rate,
         "weight_decay": weight_decay,
         "label_smoothing": label_smoothing,
+        "loss": loss_name,
+        "focal_gamma": focal_gamma,
+        "class_weighting": class_weighting,
+        "balanced_sampler": balanced_sampler_enabled,
+        "mixup_alpha": mixup_alpha,
+        "cutmix_alpha": cutmix_alpha,
+        "ema_decay": ema_decay,
+        "swa_start_epoch": swa_start_epoch,
+        "swa_lr": swa_lr,
         "scheduler": scheduler_name,
         "warmup_epochs": warmup_epochs,
         "early_stopping_patience": early_stopping_patience,
