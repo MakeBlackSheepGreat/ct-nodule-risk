@@ -18,7 +18,14 @@ def build_single_case_report(result: dict[str, Any]) -> dict[str, Any]:
         "risk_probability": result.get("risk_probability"),
         "risk_category": result.get("risk_category"),
         "confidence": result.get("confidence"),
+        "confidence_definition": "Probability-to-threshold margin for ranking and review; not a clinical confidence interval.",
         "threshold": result.get("threshold"),
+        "pretrained_model_source": {
+            "backbone": "timm/convnext_small.fb_in1k",
+            "pretraining_dataset": "ImageNet-1k",
+            "license": "Apache-2.0",
+            "runtime_behavior": "Loads only local fine-tuned checkpoints during demo inference.",
+        },
         "lesion_evidence": result.get("lesion_evidence", {}),
         "explanation_evidence": result.get("explanation_evidence", {}),
         "quantification": result.get("quantification", {}),
@@ -40,7 +47,16 @@ def write_single_case_report(result: dict[str, Any], output_dir: str | Path = "a
         json_path.with_suffix(".md"),
         "Single Case Report",
         {
-            "Result": f"status={report['status']}\nrisk_category={report['risk_category']}",
+            "Result": (
+                f"status={report['status']}\n"
+                f"risk_category={report['risk_category']}\n"
+                f"confidence_definition={report['confidence_definition']}"
+            ),
+            "Pretrained Model": (
+                f"backbone={report['pretrained_model_source']['backbone']}\n"
+                f"pretraining_dataset={report['pretrained_model_source']['pretraining_dataset']}\n"
+                f"license={report['pretrained_model_source']['license']}"
+            ),
             "Warnings": str(report["warnings"]),
             "Disclaimer": DISCLAIMER_TEXT,
         },

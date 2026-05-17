@@ -12,6 +12,6 @@ Excluded from release packages:
 - `data/interim/annotations/`
 - `data/interim/splits/`
 - `configs/paths.local.yml`
-- `.agents/`, `.specify/`, `specs/`, and `AGENTS.md`
+- `.specify/` and `specs/`
 
 Release packaging must be driven by `scripts/make_release_manifest.py` after strict validation passes.

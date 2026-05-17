@@ -9,12 +9,6 @@ export type RuntimeInfo = {
   classification_note: string;
 };
 
-export type DemoCase = {
-  case_id: string;
-  label: string;
-  input_path: string;
-};
-
 export type WarningItem = {
   code: string;
   message?: string;
@@ -23,16 +17,32 @@ export type WarningItem = {
 
 export type CandidateResult = {
   candidate_id?: string;
+  candidate_label?: string;
   risk_probability?: number;
   risk_category?: string;
   confidence?: number;
   candidate_confidence?: number;
   center_zyx?: number[];
   bbox_zyx?: number[];
+  center_slice_file?: DicomSliceFile | null;
+  candidate_slice_files?: DicomSliceFile[];
+  neighbor_slice_files?: DicomSliceFile[];
   preview_path?: string;
   mask_preview_path?: string;
   segmentation_preview_path?: string | null;
   heatmap_preview_path?: string | null;
+};
+
+export type DicomSliceFile = {
+  role?: string;
+  z_index?: number;
+  display_index?: number;
+  offset_from_center?: number;
+  dicom_filename?: string;
+  dicom_path?: string;
+  instance_number?: number;
+  sop_instance_uid?: string | null;
+  z_position?: number;
 };
 
 export type AnalysisResult = {
@@ -62,5 +72,13 @@ export type AnalysisPayload = {
     mask?: string | null;
     heatmap?: string | null;
   };
+  candidate_visuals?: Record<
+    string,
+    {
+      main?: string | null;
+      mask?: string | null;
+      heatmap?: string | null;
+    }
+  >;
   report_available: boolean;
 };

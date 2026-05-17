@@ -1,6 +1,7 @@
 from pathlib import Path
 
 import numpy as np
+from PIL import Image
 from pydicom.dataset import FileDataset, FileMetaDataset
 from pydicom.uid import ExplicitVRLittleEndian, SecondaryCaptureImageStorage, generate_uid
 
@@ -50,13 +51,23 @@ def test_dicom_series_route_returns_candidate_report(tmp_path):
     assert report["status"] == "completed"
     assert report["candidate_count"] >= 1
     assert report["candidate_results"][0]["preview_path"]
+    with Image.open(report["candidate_results"][0]["preview_path"]) as preview:
+        assert preview.size == (768, 768)
     assert Path(report["candidate_results"][0]["roi_path"]).exists()
     assert Path(report["candidate_results"][0]["classification_input_path"]).exists()
     assert report["candidate_results"][0]["classification_input_channels"] == 6
     assert report["candidate_results"][0]["classification_mask_channel_enabled"] is True
     assert Path(report["candidate_results"][0]["mask_preview_path"]).exists()
+    assert report["candidate_results"][0]["candidate_id"].startswith("dicom_candidate_")
+    assert report["candidate_results"][0]["candidate_label"].startswith("第 ")
+    assert "x" in report["candidate_results"][0]["candidate_label"]
+    assert report["candidate_results"][0]["center_slice_file"]["dicom_filename"].endswith(".dcm")
+    assert report["candidate_results"][0]["candidate_slice_files"]
+    assert report["candidate_results"][0]["neighbor_slice_files"]
     assert report["series_summary"]["candidate_method"] == "lung_aware_connected_component_v1"
     assert report["risk_probability"] is not None
+    assert report["confidence_definition"].startswith("Probability-to-threshold")
+    assert report["pretrained_model_source"]["license"] == "Apache-2.0"
     assert any(item["code"] == "heuristic_candidate_detection" for item in report["warnings"])
 
 
@@ -76,7 +87,10 @@ def test_lung_aware_candidate_localization_stays_near_synthetic_nodule(tmp_path)
     service = CTNoduleInferenceService.from_config("configs/inference/demo.yml")
     report = service.diagnose_dicom_series(series_dir, output_dir=tmp_path / "runtime_known", max_candidates=2)
     center = report["candidate_results"][0]["center_zyx"]
+    center_file = report["candidate_results"][0]["center_slice_file"]
 
     assert abs(center[0] - 4) <= 2
     assert abs(center[1] - 48) <= 8
     assert abs(center[2] - 58) <= 8
+    assert center_file["display_index"] == center[0] + 1
+    assert center_file["instance_number"] == center[0] + 1

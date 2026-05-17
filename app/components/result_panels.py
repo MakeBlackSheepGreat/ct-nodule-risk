@@ -109,7 +109,7 @@ def diagnosis_markdown(result: dict[str, Any] | None = None) -> str:
       <strong>{escape(risk_label)}</strong>
       <em>▲</em>
       <span>{escape(risk_note)}</span>
-      <small>模型置信度：{escape(confidence_text)}</small>
+      <small>阈值距离置信度：{escape(confidence_text)}</small>
     </div>
   </div>
   <div class="risk-meta-block">
@@ -122,6 +122,7 @@ def diagnosis_markdown(result: dict[str, Any] | None = None) -> str:
       <li><b>输入尺寸：</b><span>{escape(input_size)}</span></li>
       <li><b>推理耗时：</b><span>{escape(elapsed_text)}</span></li>
       <li><b>模型版本：</b><span>{escape(model_version)}</span></li>
+      <li><b>置信度说明：</b><span>预测概率相对阈值的分界距离，非临床置信区间</span></li>
       <li><b>状态：</b><span class="ok-dot">● {escape(status)}</span></li>
     </ul>
   </div>

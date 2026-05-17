@@ -20,6 +20,7 @@ class SliceRecord:
     path: Path
     instance_number: int
     z_position: float
+    sop_instance_uid: str | None = None
     slope: float = 1.0
     intercept: float = 0.0
     pixel_spacing: tuple[float, float] | None = None
@@ -118,6 +119,7 @@ def _dicom_slice_records(series_dir: Path) -> list[SliceRecord]:
                 path=path,
                 instance_number=int(getattr(ds, "InstanceNumber", 0)),
                 z_position=z_position,
+                sop_instance_uid=str(getattr(ds, "SOPInstanceUID", "")) or None,
                 slope=float(getattr(ds, "RescaleSlope", 1.0)),
                 intercept=float(getattr(ds, "RescaleIntercept", 0.0)),
                 pixel_spacing=(float(spacing[0]), float(spacing[1])) if spacing is not None else None,

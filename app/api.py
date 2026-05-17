@@ -18,15 +18,13 @@ from fastapi.staticfiles import StaticFiles
 
 from app.runtime import (
     DEFAULT_CONFIG,
-    DEFAULT_DICOM_CASE_ID,
-    _cached_dicom_report,
     _prepare_dicom_source,
-    load_dicom_demo_cases,
 )
 from src.engine.inference import CTNoduleInferenceService
 from src.utils.paths import ensure_dir
 
 APP_STATE: dict[str, Any] = {"config": DEFAULT_CONFIG, "service": None}
+REPORT_ROOT = Path("artifacts/reports").resolve()
 
 
 def _service() -> CTNoduleInferenceService:
@@ -66,6 +64,19 @@ def _image_data_uri(path: str | None) -> str | None:
     return f"data:{mime};base64,{encoded}"
 
 
+def _safe_report_path(path: str | None) -> Path | None:
+    if not path:
+        return None
+    try:
+        report_path = Path(path).resolve()
+        report_path.relative_to(REPORT_ROOT)
+    except (OSError, ValueError):
+        return None
+    if not report_path.is_file() or report_path.suffix.lower() != ".json":
+        return None
+    return report_path
+
+
 def _primary_candidate(result: dict[str, Any]) -> dict[str, Any]:
     candidates = result.get("candidate_results") or []
     primary_id = result.get("primary_candidate_id")
@@ -80,6 +91,14 @@ def _result_payload(result: dict[str, Any]) -> dict[str, Any]:
     candidate_preview = primary.get("preview_path") or result.get("primary_preview_path")
     mask_preview = primary.get("segmentation_preview_path") or primary.get("mask_preview_path")
     heatmap_preview = primary.get("heatmap_preview_path")
+    candidate_visuals: dict[str, dict[str, str | None]] = {}
+    for index, candidate in enumerate(result.get("candidate_results") or [], start=1):
+        candidate_id = str(candidate.get("candidate_id") or f"candidate_{index}")
+        candidate_visuals[candidate_id] = {
+            "main": _image_data_uri(candidate.get("preview_path") or result.get("primary_preview_path")),
+            "mask": _image_data_uri(candidate.get("segmentation_preview_path") or candidate.get("mask_preview_path")),
+            "heatmap": _image_data_uri(candidate.get("heatmap_preview_path")),
+        }
     return {
         "result": result,
         "visuals": {
@@ -87,33 +106,26 @@ def _result_payload(result: dict[str, Any]) -> dict[str, Any]:
             "mask": _image_data_uri(mask_preview),
             "heatmap": _image_data_uri(heatmap_preview),
         },
-        "report_available": bool(result.get("report_path") and Path(str(result["report_path"])).exists()),
+        "candidate_visuals": candidate_visuals,
+        "report_available": _safe_report_path(str(result.get("report_path") or "")) is not None,
     }
-
-
-def _demo_cases_payload() -> list[dict[str, str]]:
-    return [
-        {
-            "case_id": case["case_id"],
-            "label": case.get("label") or case["case_id"],
-            "input_path": case.get("input_path", ""),
-        }
-        for case in load_dicom_demo_cases()
-    ]
 
 
 def _save_upload_files(files: list[UploadFile]) -> Path:
     upload_root = ensure_dir(Path("artifacts/web_uploads") / f"upload_{int(time.time() * 1000)}")
     saved: list[Path] = []
-    for index, file in enumerate(files):
-        raw_name = Path(file.filename or f"upload_{index}.dcm").name
-        if not raw_name.lower().endswith(".dcm"):
-            raw_name = f"{raw_name}.dcm"
-        destination = upload_root / f"{index:04d}_{raw_name}"
-        with destination.open("wb") as output:
-            shutil.copyfileobj(file.file, output)
-        saved.append(destination)
-    return _prepare_dicom_source(saved)
+    try:
+        for index, file in enumerate(files):
+            raw_name = Path(file.filename or f"upload_{index}.dcm").name
+            if not raw_name.lower().endswith(".dcm"):
+                raw_name = f"{raw_name}.dcm"
+            destination = upload_root / f"{index:04d}_{raw_name}"
+            with destination.open("wb") as output:
+                shutil.copyfileobj(file.file, output)
+            saved.append(destination)
+        return _prepare_dicom_source(saved)
+    finally:
+        shutil.rmtree(upload_root, ignore_errors=True)
 
 
 def create_app(config: str = DEFAULT_CONFIG) -> FastAPI:
@@ -133,22 +145,6 @@ def create_app(config: str = DEFAULT_CONFIG) -> FastAPI:
         service = _service()
         return {"status": "ok", "runtime": _runtime_payload(service)}
 
-    @app.get("/api/demo-cases")
-    def demo_cases() -> dict[str, Any]:
-        return {"cases": _demo_cases_payload(), "default_case_id": DEFAULT_DICOM_CASE_ID}
-
-    @app.post("/api/analyze/demo/{case_id}")
-    def analyze_demo(case_id: str) -> dict[str, Any]:
-        service = _service()
-        case = next((item for item in load_dicom_demo_cases() if item.get("case_id") == case_id), None)
-        if case is None:
-            raise HTTPException(status_code=404, detail=f"Unknown demo case: {case_id}")
-        cached = _cached_dicom_report(case_id, input_path=case.get("input_path"))
-        if cached:
-            return _result_payload(cached)
-        result = service.diagnose_dicom_series(Path(case["input_path"]))
-        return _result_payload(result)
-
     @app.post("/api/analyze/dicom")
     def analyze_dicom(files: Annotated[list[UploadFile], File(...)]) -> dict[str, Any]:
         if not files:
@@ -163,8 +159,8 @@ def create_app(config: str = DEFAULT_CONFIG) -> FastAPI:
 
     @app.get("/api/report")
     def download_report(path: str) -> FileResponse:
-        report_path = Path(path)
-        if not report_path.exists() or report_path.suffix.lower() != ".json":
+        report_path = _safe_report_path(path)
+        if report_path is None:
             raise HTTPException(status_code=404, detail="Report not found")
         return FileResponse(report_path, media_type="application/json", filename=report_path.name)
 

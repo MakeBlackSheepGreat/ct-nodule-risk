@@ -1,6 +1,6 @@
 # Reproducible CT Nodule Risk System
 
-This project implements the pulmonary nodule route of Topic 3: intelligent classification, lesion localization evidence, and quantitative analysis for chest CT. The goal is a reproducible research prototype with a local demo and a batch benchmark, not a standalone checkpoint.
+This project implements a pulmonary nodule intelligent classification workflow with lesion localization evidence and quantitative analysis for chest CT. The goal is a reproducible research prototype with a local demo and a batch benchmark, not a standalone checkpoint.
 
 Fixed safety disclaimer:
 
@@ -520,9 +520,7 @@ Do not commit:
 - `artifacts/`
 - `artifacts/checkpoints/`
 - `configs/paths.local.yml`
-- `.agents/`
 - `.specify/`
-- `AGENTS.md`
 - `specs/`
 - raw CT data, uploads, model weights, local paths, generated reports, and release bundles
 

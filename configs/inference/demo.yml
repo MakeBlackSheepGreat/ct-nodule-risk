@@ -22,7 +22,10 @@ runtime:
   classification_mask_channel_enabled: true
   classification_mask_channel_source: roi_2p5d_unet_segmenter_binary_mask
   classification_note: 'Project mainline demo model: ConvNeXt-Small classifier using
-    five CT slices plus one ROI U-Net mask channel.'
+    five CT slices plus one ROI U-Net mask channel. Backbone initialization comes
+    from timm convnext_small.fb_in1k pretrained weights; runtime loads only local
+    fine-tuned checkpoints. Confidence is the probability-to-threshold margin,
+    not a clinical confidence interval.'
   tta_views:
   - name: identity
     crop_pct: 0.9

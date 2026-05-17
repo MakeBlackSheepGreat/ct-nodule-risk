@@ -12,4 +12,6 @@ def test_single_case_report_validator_accepts_builder_output():
             "warnings": [],
         }
     )
+    assert report["confidence_definition"].startswith("Probability-to-threshold")
+    assert report["pretrained_model_source"]["pretraining_dataset"] == "ImageNet-1k"
     assert validate_single_case_report(report) == []

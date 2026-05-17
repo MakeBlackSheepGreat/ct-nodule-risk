@@ -193,7 +193,7 @@ def load_dicom_demo_cases(path: str | Path = DEFAULT_DICOM_DEMO_MANIFEST) -> lis
         },
         {
             "case_id": "lidc_idri_0001",
-            "label": "LIDC-IDRI-0001 本地 133 张 DICOM 序列",
+            "label": "LIDC-IDRI-0001 本地 DICOM 序列",
             "input_path": (
                 "LIDC-IDRI/lidc_idri/LIDC-IDRI-0001/"
                 "1.3.6.1.4.1.14519.5.2.1.6279.6001.298806137288633453246975630178/"

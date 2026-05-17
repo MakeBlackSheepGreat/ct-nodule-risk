@@ -1,9 +1,12 @@
+import uuid
 from pathlib import Path
 
 import numpy as np
+from fastapi.testclient import TestClient
 from pydicom.dataset import FileDataset, FileMetaDataset
 from pydicom.uid import ExplicitVRLittleEndian, SecondaryCaptureImageStorage, generate_uid
 
+from app.api import create_app
 from app.main import _prepare_dicom_source, _uploaded_paths, analyze_dicom_series_path
 
 
@@ -94,3 +97,54 @@ def test_demo_dicom_example_returns_completed_report(tmp_path: Path):
     assert result["candidate_results"][0]["mask_preview_path"]
     if Path("artifacts/checkpoints/roi-2p5d-unet-segmenter_fold0_best.pt").exists():
         assert result["candidate_results"][0]["segmentation_preview_path"]
+
+
+def test_api_dicom_payload_includes_candidate_visuals(tmp_path: Path):
+    series_dir = _make_series(tmp_path)
+    client = TestClient(create_app("configs/inference/demo.yml"))
+    files = [
+        ("files", (path.name, path.read_bytes(), "application/dicom"))
+        for path in sorted(series_dir.glob("*.dcm"))
+    ]
+
+    response = client.post("/api/analyze/dicom", files=files)
+
+    assert response.status_code == 200
+    payload = response.json()
+    first_candidate = payload["result"]["candidate_results"][0]
+    first_candidate_id = first_candidate["candidate_id"]
+    assert first_candidate_id.startswith("dicom_candidate_")
+    assert first_candidate["candidate_label"].startswith("第 ")
+    assert "x" in first_candidate["candidate_label"]
+    assert first_candidate_id in payload["candidate_visuals"]
+    assert payload["candidate_visuals"][first_candidate_id]["main"].startswith("data:image/png;base64,")
+    assert first_candidate["center_slice_file"]["dicom_filename"].endswith(".dcm")
+    assert first_candidate["neighbor_slice_files"]
+
+
+def test_api_report_download_is_limited_to_report_dir(tmp_path: Path):
+    client = TestClient(create_app("configs/inference/demo.yml"))
+    outside_report = tmp_path / "outside.json"
+    outside_report.write_text("{}", encoding="utf-8")
+
+    denied = client.get("/api/report", params={"path": str(outside_report)})
+
+    assert denied.status_code == 404
+
+    report_dir = Path("artifacts/reports")
+    report_dir.mkdir(parents=True, exist_ok=True)
+    report_path = report_dir / f"pytest_report_{uuid.uuid4().hex}.json"
+    report_path.write_text('{"ok": true}', encoding="utf-8")
+    try:
+        allowed = client.get("/api/report", params={"path": str(report_path)})
+        assert allowed.status_code == 200
+        assert allowed.json() == {"ok": True}
+    finally:
+        report_path.unlink(missing_ok=True)
+
+
+def test_api_demo_routes_are_not_exposed():
+    client = TestClient(create_app("configs/inference/demo.yml"))
+
+    assert client.get("/api/demo-cases").status_code == 404
+    assert client.post("/api/analyze/demo/lidc_idri_0001").status_code in {404, 405}

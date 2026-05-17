@@ -47,6 +47,16 @@ class CTNoduleInferenceService:
         self.checkpoint = checkpoint_status(config)
         self.report_dir = config.get("reports", {}).get("output_dir", "artifacts/reports")
 
+    @staticmethod
+    def pretrained_model_source() -> dict[str, str]:
+        return {
+            "backbone": "timm/convnext_small.fb_in1k",
+            "pretraining_dataset": "ImageNet-1k",
+            "license": "Apache-2.0",
+            "usage": "Backbone initialization for local LIDC ROI fine-tuning.",
+            "runtime_behavior": "Demo inference loads only local fine-tuned checkpoints.",
+        }
+
     @classmethod
     def from_config(cls, config_path: str | Path) -> CTNoduleInferenceService:
         return cls(load_yaml(config_path), config_path)
@@ -306,6 +316,8 @@ class CTNoduleInferenceService:
                 "warnings": [warning("no_dicom_files", str(exc), True)],
                 "timing_ms": {"total": round((time.perf_counter() - start) * 1000, 3)},
                 "resource_summary": {"device": getattr(self.classifier, "device", "cpu"), "fallback": True},
+                "confidence_definition": "Probability-to-threshold margin for ranking and review; not a clinical confidence interval.",
+                "pretrained_model_source": self.pretrained_model_source(),
                 "disclaimer": DISCLAIMER_TEXT,
             }
             report["report_path"] = self._write_dicom_series_report(report)
@@ -345,6 +357,7 @@ class CTNoduleInferenceService:
             candidate_results.append(
                 {
                     "candidate_id": candidate["candidate_id"],
+                    "candidate_label": candidate.get("candidate_label"),
                     "status": STATUS_COMPLETED,
                     "risk_probability": probability,
                     "risk_category": risk_category,
@@ -353,6 +366,9 @@ class CTNoduleInferenceService:
                     "center_zyx": candidate.get("center_zyx"),
                     "center_xyz": candidate.get("center_xyz"),
                     "bbox_zyx": candidate.get("bbox_zyx"),
+                    "center_slice_file": candidate.get("center_slice_file"),
+                    "candidate_slice_files": candidate.get("candidate_slice_files", []),
+                    "neighbor_slice_files": candidate.get("neighbor_slice_files", []),
                     "candidate_confidence": candidate.get("confidence"),
                     "voxel_count": candidate.get("voxel_count"),
                     "roi_path": roi_path,
@@ -427,6 +443,8 @@ class CTNoduleInferenceService:
             "warnings": warnings,
             "timing_ms": {"total": round((time.perf_counter() - start) * 1000, 3)},
             "resource_summary": {"device": getattr(self.classifier, "device", "cpu"), "fallback": not self.checkpoint["available"]},
+            "confidence_definition": "Probability-to-threshold margin for ranking and review; not a clinical confidence interval.",
+            "pretrained_model_source": self.pretrained_model_source(),
             "disclaimer": DISCLAIMER_TEXT,
         }
         report["report_path"] = self._write_dicom_series_report(report)

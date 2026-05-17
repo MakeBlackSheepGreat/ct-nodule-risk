@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -11,7 +11,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 from src.explain.overlay import render_mask_overlay, save_overlay_image
-from src.preprocess.lidc_roi import crop_stack_around_roi, load_dicom_volume, window_hu
+from src.preprocess.lidc_roi import SliceRecord, crop_stack_around_roi, load_dicom_volume, window_hu
 from src.preprocess.lidc_roi_3d import spacing_summary
 from src.utils.paths import ensure_dir
 
@@ -29,12 +29,21 @@ class DicomCandidate:
     preview_path: Path
     mask_preview_path: Path | None = None
     mask_path: Path | None = None
+    center_slice_file: dict[str, Any] | None = None
+    candidate_slice_files: list[dict[str, Any]] = field(default_factory=list)
+    neighbor_slice_files: list[dict[str, Any]] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         z0, z1, y0, y1, x0, x1 = self.bbox_zyx
         z, y, x = self.center_zyx
+        display_index = None
+        if self.center_slice_file:
+            display_index = self.center_slice_file.get("display_index")
+        slice_label = f"第 {int(display_index)} 层" if display_index is not None else f"第 {z + 1} 层"
+        candidate_label = f"{slice_label} · x{x} y{y}"
         return {
             "candidate_id": self.candidate_id,
+            "candidate_label": candidate_label,
             "center_zyx": [z, y, x],
             "center_xyz": [x, y, z],
             "bbox_zyx": [z0, z1, y0, y1, x0, x1],
@@ -44,6 +53,9 @@ class DicomCandidate:
             "preview_path": str(self.preview_path),
             "mask_preview_path": str(self.mask_preview_path) if self.mask_preview_path else None,
             "mask_path": str(self.mask_path) if self.mask_path else None,
+            "center_slice_file": self.center_slice_file,
+            "candidate_slice_files": self.candidate_slice_files,
+            "neighbor_slice_files": self.neighbor_slice_files,
             "candidate_source": CANDIDATE_METHOD,
         }
 
@@ -62,6 +74,79 @@ def normalize_uploaded_dicom_files(files: list[str | Path], output_dir: str | Pa
         except OSError:
             shutil.copy2(path, target)
     return out_dir
+
+
+def _slice_file_reference(
+    records: list[SliceRecord],
+    index: int,
+    *,
+    role: str,
+    center_z: int,
+) -> dict[str, Any] | None:
+    if not records:
+        return None
+    safe_index = max(0, min(int(index), len(records) - 1))
+    record = records[safe_index]
+    return {
+        "role": role,
+        "z_index": safe_index,
+        "display_index": safe_index + 1,
+        "offset_from_center": safe_index - int(center_z),
+        "dicom_filename": record.path.name,
+        "dicom_path": str(record.path),
+        "instance_number": int(record.instance_number),
+        "sop_instance_uid": record.sop_instance_uid,
+        "z_position": float(record.z_position),
+    }
+
+
+def _candidate_slice_file_references(
+    records: list[SliceRecord],
+    center_zyx: tuple[int, int, int],
+    bbox_zyx: tuple[int, int, int, int, int, int],
+    *,
+    neighbor_radius: int = 2,
+) -> dict[str, Any]:
+    center_z = max(0, min(int(center_zyx[0]), max(0, len(records) - 1)))
+    z0, z1, *_ = bbox_zyx
+    start = max(0, min(int(z0), len(records)))
+    stop = max(start + 1, min(int(z1), len(records)))
+    candidate_indices = list(range(start, stop)) if records else []
+    if records and center_z not in candidate_indices:
+        candidate_indices.append(center_z)
+        candidate_indices.sort()
+
+    neighbor_candidates = [
+        *range(start - neighbor_radius, start),
+        *range(stop, stop + neighbor_radius),
+    ]
+    neighbor_indices = sorted(
+        {
+            index
+            for index in neighbor_candidates
+            if 0 <= index < len(records) and index not in set(candidate_indices)
+        }
+    )
+
+    return {
+        "center_slice_file": _slice_file_reference(records, center_z, role="center", center_z=center_z),
+        "candidate_slice_files": [
+            item
+            for item in (
+                _slice_file_reference(records, index, role="candidate", center_z=center_z)
+                for index in candidate_indices
+            )
+            if item is not None
+        ],
+        "neighbor_slice_files": [
+            item
+            for item in (
+                _slice_file_reference(records, index, role="neighbor", center_z=center_z)
+                for index in neighbor_indices
+            )
+            if item is not None
+        ],
+    }
 
 
 def _largest_components(
@@ -188,13 +273,13 @@ def _save_candidate_preview(
         slice_index = max(0, min(slice_index, windowed.shape[0] - 1))
         return Image.fromarray(np.uint8(np.clip(windowed[slice_index], 0.0, 1.0) * 255)).convert("RGB")
 
-    def draw_marker(image: Image.Image, *, scale: float = 1.0) -> None:
+    def draw_marker(image: Image.Image) -> None:
         draw = ImageDraw.Draw(image)
         sx = image.width / float(windowed.shape[2])
         sy = image.height / float(windowed.shape[1])
         cx = int(round(x * sx))
         cy = int(round(y * sy))
-        box_half = int(round(min(image.width, image.height) * 0.075 * scale))
+        box_half = int(round(min(image.width, image.height) * 0.075))
         x0 = max(0, cx - box_half)
         y0 = max(0, cy - box_half)
         x1 = min(image.width - 1, cx + box_half)
@@ -218,57 +303,11 @@ def _save_candidate_preview(
         )
         draw.rectangle(rect, outline=(37, 99, 235), width=3)
 
-    def mask_overlay(slice_index: int, size: tuple[int, int]) -> Image.Image:
-        base = windowed[slice_index]
-        if mask is None:
-            overlay = np.stack([base, base, base], axis=-1)
-            overlay = np.uint8(np.clip(overlay, 0.0, 1.0) * 255)
-        else:
-            overlay = render_mask_overlay(base, mask[slice_index], color=(37, 99, 235), alpha=0.42)
-        return Image.fromarray(overlay).resize(size, Image.Resampling.BILINEAR)
-
-    full = slice_image(z).resize((700, 700), Image.Resampling.BILINEAR)
+    full = slice_image(z).resize((768, 768), Image.Resampling.BILINEAR)
     draw_marker(full)
     draw_bbox(full)
-
-    crop_half = 56
-    padded = np.pad(windowed[z], ((crop_half, crop_half), (crop_half, crop_half)), mode="edge")
-    crop_y = int(round(y))
-    crop_x = int(round(x))
-    crop = padded[crop_y : crop_y + crop_half * 2, crop_x : crop_x + crop_half * 2]
-    zoom = Image.fromarray(np.uint8(np.clip(crop, 0.0, 1.0) * 255)).convert("RGB").resize(
-        (360, 360), Image.Resampling.NEAREST
-    )
-    zoom_draw = ImageDraw.Draw(zoom)
-    zoom_draw.rectangle((2, 2, 357, 357), outline=(37, 99, 235), width=4)
-    zoom_draw.line((162, 180, 198, 180), fill=(20, 184, 166), width=4)
-    zoom_draw.line((180, 162, 180, 198), fill=(20, 184, 166), width=4)
-    overlay_full = mask_overlay(z, (360, 260))
-
-    strip_images = []
-    for offset in (-2, 0, 2):
-        strip = slice_image(z + offset).resize((160, 160), Image.Resampling.BILINEAR)
-        draw_marker(strip, scale=0.65)
-        strip_images.append((offset, strip))
-
-    canvas = Image.new("RGB", (1280, 820), (248, 251, 255))
-    draw = ImageDraw.Draw(canvas)
-    draw.rounded_rectangle((16, 16, 748, 788), radius=12, fill=(255, 255, 255), outline=(219, 231, 255), width=2)
-    draw.rounded_rectangle((772, 16, 1264, 456), radius=12, fill=(255, 255, 255), outline=(219, 231, 255), width=2)
-    draw.rounded_rectangle((772, 476, 1264, 788), radius=12, fill=(255, 255, 255), outline=(219, 231, 255), width=2)
-    canvas.paste(full, (32, 48))
-    canvas.paste(zoom, (838, 62))
-    canvas.paste(overlay_full, (838, 506))
-    draw.text((32, 24), "axial CT slice with candidate marker", fill=(23, 37, 84))
-    draw.text((838, 38), f"candidate center z/y/x: {z}, {y}, {x}", fill=(23, 37, 84))
-    draw.text((838, 426), "local zoom", fill=(100, 116, 139))
-    draw.text((838, 470), "candidate mask overlay", fill=(23, 37, 84))
-    for index, (offset, strip) in enumerate(strip_images):
-        x_pos = 806 + index * 134
-        canvas.paste(strip.resize((92, 92), Image.Resampling.BILINEAR), (x_pos, 672))
-        draw.text((x_pos + 28, 766), f"z{offset:+d}", fill=(100, 116, 139))
     preview_path.parent.mkdir(parents=True, exist_ok=True)
-    canvas.save(preview_path)
+    full.save(preview_path)
 
 
 def _save_mask_preview(
@@ -331,11 +370,15 @@ def prepare_dicom_series_candidates(
         preview_path = preview_dir / f"{candidate_id}.png"
         mask_preview_path = preview_dir / f"{candidate_id}_mask.png"
         mask_path = roi_dir / f"{candidate_id}_candidate_mask.npz"
+        slice_files = _candidate_slice_file_references(records, center_zyx, bbox_zyx)
         metadata = {
             "input_type": "dicom_series_candidate_roi",
             "candidate_id": candidate_id,
             "center_zyx": list(center_zyx),
             "bbox_zyx": list(bbox_zyx),
+            "center_slice_file": slice_files["center_slice_file"],
+            "candidate_slice_files": slice_files["candidate_slice_files"],
+            "neighbor_slice_files": slice_files["neighbor_slice_files"],
             "window_center": window_center,
             "window_width": window_width,
             "source_series_dir": str(source_dir),
@@ -365,6 +408,9 @@ def prepare_dicom_series_candidates(
                 preview_path=preview_path,
                 mask_preview_path=mask_preview_path,
                 mask_path=mask_path,
+                center_slice_file=slice_files["center_slice_file"],
+                candidate_slice_files=slice_files["candidate_slice_files"],
+                neighbor_slice_files=slice_files["neighbor_slice_files"],
             )
         )
 

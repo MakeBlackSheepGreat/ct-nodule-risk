@@ -29,6 +29,13 @@ def _center_text(value: Any) -> str:
     return ", ".join(str(item) for item in value)
 
 
+def _candidate_name(candidate: dict[str, Any], fallback: str = "候选") -> str:
+    label = str(candidate.get("candidate_label") or "").strip()
+    if label:
+        return label if label.startswith("候选") else f"{fallback} · {label}"
+    return str(candidate.get("candidate_id") or fallback)
+
+
 def _primary_candidate(result: dict[str, Any] | None = None) -> dict[str, Any]:
     if not result:
         return {}
@@ -174,7 +181,6 @@ def viewer_toolbar_html() -> str:
 <div class="viewer-control-row">
   <span class="viewer-mode-label">候选证据预览</span>
   <span class="readonly-pill">窗宽 1500 / 窗位 -600</span>
-  <span class="readonly-pill">定位标记已融合主图</span>
 </div>
 """
 
@@ -188,7 +194,7 @@ def viewer_note_markdown(result: dict[str, Any] | None = None) -> str:
         title = "无法显示候选切片"
         subtitle = "当前输入未通过质量门"
     else:
-        title = f"主候选 {primary.get('candidate_id', result.get('primary_candidate_id') or '暂无')}"
+        title = _candidate_name(primary, "主候选")
         subtitle = f"中心 z,y,x：{_center_text(primary.get('center_zyx'))} · 恶性概率：{_pct(primary.get('risk_probability'))}"
     return f"""
 <div class="viewer-note">
@@ -202,7 +208,7 @@ def layer_controls_markdown(result: dict[str, Any] | None = None) -> str:
     primary = _primary_candidate(result)
     mask_state = "可用" if primary.get("segmentation_preview_path") or primary.get("mask_preview_path") else "不可用"
     heatmap_state = "可用" if primary.get("heatmap_preview_path") else "不可用"
-    locator_state = "已融合主图" if primary.get("preview_path") else "暂无"
+    locator_state = "可用" if primary.get("preview_path") else "暂无"
     return f"""
 <div class="tool-card layer-control">
   <div class="tool-card-title">图层状态 <small>真实控件在下方</small></div>

@@ -1,4 +1,4 @@
-import type { AnalysisPayload, DemoCase, RuntimeInfo } from "./types";
+import type { AnalysisPayload, RuntimeInfo } from "./types";
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? "";
 
@@ -20,16 +20,6 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
 export async function fetchRuntime(): Promise<RuntimeInfo> {
   const payload = await requestJson<{ runtime: RuntimeInfo }>("/api/health");
   return payload.runtime;
-}
-
-export async function fetchDemoCases(): Promise<{ cases: DemoCase[]; default_case_id: string }> {
-  return requestJson<{ cases: DemoCase[]; default_case_id: string }>("/api/demo-cases");
-}
-
-export async function analyzeDemoCase(caseId: string): Promise<AnalysisPayload> {
-  return requestJson<AnalysisPayload>(`/api/analyze/demo/${encodeURIComponent(caseId)}`, {
-    method: "POST"
-  });
 }
 
 export async function analyzeDicomFiles(files: FileList | File[]): Promise<AnalysisPayload> {

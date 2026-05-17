@@ -3,10 +3,8 @@
 题目*
 开发手册*
 
-# Local assistant workflow and generated integration files
-.agents/
+# Local planning workflow and generated integration files
 .specify/
-AGENTS.md
 specs/
 
 # IDE and platform-local workflow metadata

@@ -21,6 +21,13 @@ def _fmt_center(value: Any) -> str:
     return ", ".join(str(item) for item in value)
 
 
+def _candidate_name(candidate: dict[str, Any], fallback: str = "候选") -> str:
+    label = str(candidate.get("candidate_label") or "").strip()
+    if label:
+        return label if label.startswith("候选") else f"{fallback} · {label}"
+    return str(candidate.get("candidate_id") or fallback)
+
+
 def lesion_view_payload(result: dict[str, Any]) -> dict[str, Any]:
     return {
         "lesion_evidence": result.get("lesion_evidence", {}),
@@ -35,10 +42,10 @@ def candidate_table_markdown(result: dict[str, Any] | None = None) -> str:
     if not candidates:
         return '<div class="candidate-mini-empty">暂无候选病灶。</div>'
     rows = []
-    for item in candidates[:5]:
+    for index, item in enumerate(candidates[:5], start=1):
         rows.append(
             "<tr>"
-            f"<td>{escape(str(item.get('candidate_id', '')))}</td>"
+            f"<td>{escape(_candidate_name(item, f'候选 {index}'))}</td>"
             f"<td>{escape(_fmt_center(item.get('center_zyx')))}</td>"
             f"<td>{_fmt_pct(item.get('risk_probability'))}</td>"
             f"<td>{escape(RISK_LABELS.get(str(item.get('risk_category', '')), str(item.get('risk_category', ''))))}</td>"
