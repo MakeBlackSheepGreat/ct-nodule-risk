@@ -1,5 +1,7 @@
 # 基于胸部 CT 的肺结节智能分类与可解释性恶性风险分级系统
 
+[English Version](README_EN.md)
+
 本项目构建一个面向胸部 CT 肺结节良恶性风险分级的研究原型。系统以 DICOM 序列或 DICOM 文件输入为起点，完成序列读取与排序、候选定位、ROI 裁剪、ROI mask 生成、2.5D 六通道分类、概率校准、Grad-CAM 可解释性展示和结构化报告导出。
 
 项目输出仅用于科研演示、方法验证和结果复核，不构成临床诊断、治疗建议或正式 Lung-RADS 结论。
@@ -63,7 +65,7 @@ p    = ConvNeXt-Small(X_6)
 | 数据或权重 | 来源 | 项目用途 | 使用边界 |
 | --- | --- | --- | --- |
 | LIDC-IDRI | The Cancer Imaging Archive, DOI: `10.7937/K9/TCIA.2015.LO9QL9SX` | 内部训练、内部验证、ROI 参考轮廓和恶性评分来源 | 使用 patient-level 划分，避免同一患者跨 fold 泄漏 |
-| LNDb | LNDb Grand Challenge 与数据库论文 `arXiv:1911.08434` | 冻结外部验证队列 | 仅用于外部鲁棒性评估，不用于训练、阈值选择、校准或融合权重调参 |
+| LNDb | LNDb 官方数据页面与数据库论文 `arXiv:1911.08434` | 冻结外部验证队列 | 仅用于外部鲁棒性评估，不用于训练、阈值选择、校准或融合权重调参 |
 | ImageNet-1k 预训练权重 | `timm/convnext_small.fb_in1k` 模型卡 | ConvNeXt-Small 初始化 | 运行时只加载本地微调 checkpoint，不在线下载公开权重，不把公开权重直接作为医学判断依据 |
 
 用户上传数据默认只用于当次推理，不自动进入训练集。原始医学数据、用户上传文件、个人环境配置和大体积中间产物不作为代码提交内容。
@@ -236,6 +238,12 @@ python -m ruff check .
 python -m pytest
 npm --prefix frontend run build
 ```
+
+## 开源协议
+
+本仓库中的项目代码、配置、测试和文档采用 Apache License 2.0 开源，详见 [LICENSE](LICENSE)。
+
+该协议仅覆盖本仓库自行编写的代码与文档，不覆盖外部医学数据、用户上传数据、受外部条款约束的数据、公开预训练权重、微调后的模型 checkpoint 或由受限数据生成的中间产物。LIDC-IDRI、LNDb、ImageNet-1k 预训练权重和相关论文/报告规范的来源、引用与使用边界见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。项目级数据与模型治理规则见 [docs/data_and_model_governance.md](docs/data_and_model_governance.md)。
 
 ## 参考文献与外部来源
 

@@ -34,7 +34,16 @@ configs/paths.local.yml
 
 # Local medical datasets
 LIDC-IDRI/
+LNDb/
+# Historical local folder spelling; official dataset name is LNDb.
 LDNb/
+*.dcm
+*.dicom
+*.nii
+*.nii.gz
+*.mhd
+*.raw
+*.nrrd
 
 # Generated local data products and run artifacts
 artifacts/**
@@ -54,3 +63,13 @@ data/processed/**
 !data/processed/
 !data/processed/**/
 !data/processed/**/.gitkeep
+
+# Model weights and medical-data-derived packages must be distributed only
+# through separately reviewed release channels with upstream terms attached.
+*.pt
+*.pth
+*.ckpt
+*.onnx
+*.safetensors
+*.npz
+*.npy
