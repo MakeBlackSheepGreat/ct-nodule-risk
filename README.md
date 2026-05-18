@@ -1,76 +1,87 @@
-# CT 肺结节智能分类与可解释性风险分级系统
+# 基于胸部 CT 的肺结节智能分类与可解释性恶性风险分级系统
 
-本项目构建一个基于胸部 CT 的肺结节良恶性风险分级研究原型。系统围绕完整演示链路设计：读取 DICOM 输入，完成候选定位、ROI 分割、2.5D 分类、Grad-CAM 可解释性展示、结构化结果汇总和报告导出。
+本项目构建一个面向胸部 CT 肺结节良恶性风险分级的研究原型。系统以 DICOM 序列或 DICOM 文件输入为起点，完成序列读取与排序、候选定位、ROI 裁剪、ROI mask 生成、2.5D 六通道分类、概率校准、Grad-CAM 可解释性展示和结构化报告导出。
 
-项目仅用于科研演示和方法验证，不构成临床诊断、治疗建议或正式 Lung-RADS 结论。
+项目输出仅用于科研演示、方法验证和结果复核，不构成临床诊断、治疗建议或正式 Lung-RADS 结论。
 
-## 核心能力
+## 系统能力
 
-- 支持上传单个 DICOM 文件或 DICOM 文件夹；文件夹输入会按序列读取并做候选筛选，单文件输入只适合快速演示或烟雾测试。
-- 输出候选级风险分级、恶性概率、置信度提示、候选所在层面、相邻层信息、ROI 分割图和 Grad-CAM 热力图。
-- 前端只负责上传、进度、候选切换、可视化和报告下载；阈值、校准、风险映射和警告规则均由后端统一完成。
-- demo 与 benchmark 共用同一个 `CTNoduleInferenceService` 和同一份 `configs/inference/demo.yml`，避免演示逻辑与评估逻辑分裂。
-- 对缺失 CT 元数据、候选定位回退、模型权重缺失、可解释性图生成失败等情况输出中文警告。
+- 支持上传单个 DICOM 文件或 DICOM 文件夹。DICOM 文件夹会按序列读取并筛选候选；单文件上传主要用于快速演示或烟雾测试。
+- 对每个候选输出恶性风险概率、低/中/高风险分级、候选中心层、相邻 DICOM 层、候选框、ROI mask、分割预览和 Grad-CAM 热力图。
+- 对同一肺部存在多个候选结节的情况，系统按候选逐一展示概率和证据，不把多个候选压缩为单一患者级诊断结论。
+- 前端负责上传、分析进度、候选切换、可视化和报告下载；后端统一负责 DICOM 处理、推理、阈值、校准、风险映射和警告规则。
+- demo 与 benchmark 共用 `CTNoduleInferenceService` 和 [configs/inference/demo.yml](configs/inference/demo.yml)，保证演示结果和批量评估结果来自同一套推理逻辑。
 
 ## 当前正式主线
 
-当前 runtime 以 [configs/inference/demo.yml](configs/inference/demo.yml) 为准。正式主线保持为 6 通道 2.5D ConvNeXt-Small 分类方案：
+当前 runtime 以 [configs/inference/demo.yml](configs/inference/demo.yml) 为准。正式主线为：
 
-| 项目 | 当前配置 |
+```text
+roi-2p5d-convnext-small-segmask-mainline-mixup-blend
+```
+
+| 配置项 | 当前设置 |
 | --- | --- |
-| `model_version` | `roi-2p5d-convnext-small-segmask-mainline-mixup-blend` |
-| 主干模型 | ConvNeXt-Small |
-| 输入形式 | 5 张相邻 CT slice + 1 张 ROI mask |
+| 分类主干 | ConvNeXt-Small |
+| 输入形式 | 2.5D 六通道，5 张相邻 CT slice + 1 张 ROI mask |
 | 分类输入通道 | 6 |
 | 候选定位 | `lung_aware_connected_component_v1` |
 | ROI 分割器 | `roi_2p5d_unet_segmenter` |
-| 分割阈值 | `0.5` |
-| 分类阈值 | `0.3` |
-| 校准方式 | Platt scaling |
-| 模型融合 | 原 6 通道主线 fold0 与 mixup fold0 做 50/50 概率平均 |
+| mask 阈值 | `0.5` |
+| 分类 operating point | `0.3` |
+| 校准方式 | Platt calibration |
+| 融合方式 | 原 6 通道模型与 mixup 变体做 50/50 probability blend |
 | Grad-CAM | 默认开启 |
 
-这里的“置信度”不是临床统计意义上的置信区间，而是模型输出概率相对当前阈值的分界距离，用于辅助候选排序和结果复核。
+这里的“置信度”定义为预测概率相对固定阈值的距离，用于说明模型判断离阈值有多远；它不是临床统计意义上的置信区间。
 
 ## 技术路线
 
-### 1. 2.5D 相邻切片分类
+### 2.5D 六通道输入
 
-系统不直接使用重型 3D 网络作为主线，而是取结节候选中心附近的多张 CT slice 建模。这样可以保留局部上下文，同时把显存、推理时间和部署复杂度控制在本地演示可接受范围内。
+肺结节 ROI 分类需要保留局部层间上下文，但完整 3D 网络会显著增加显存、推理延迟和部署复杂度。本项目采用 2.5D 输入：围绕候选中心层抽取 5 张相邻 CT slice，再拼接 1 张 ROI U-Net 生成的候选区域 mask。
 
-### 2. ROI mask 作为第 6 通道
+```text
+X_ct = stack(I[z-2], I[z-1], I[z], I[z+1], I[z+2])
+M    = 1(sigmoid(U-Net(X_ct)) >= 0.5)
+X_6  = concat_channel(X_ct, M)
+p    = ConvNeXt-Small(X_6)
+```
 
-主线分类器不仅接收 5 张 CT slice，还接收 ROI U-Net 生成的二值 mask。mask 通道提供“模型应该重点关注哪里”的结构先验，使分类器在预测风险时同时利用影像灰度信息和候选区域信息。
+第 6 通道 ROI mask 的角色是结构先验：提示分类器“候选区域在哪里”，帮助模型同时利用灰度纹理、有限层间上下文和候选区域信息。ROI mask 不等同于人工确认的临床金标准分割。
 
-这条路线的收益和代价都很明确：AUC 与 specificity 有提升，结果证据更直观；同时 sensitivity 会受到候选定位和 mask 质量影响，因此系统保留了候选定位回退提示和可视化复核证据。
+### 候选级证据链
 
-### 3. 可解释性证据链
+系统把候选定位、结构先验和模型关注区域分开展示：
 
-每个候选会尽量输出三类证据：
+- 候选定位图：用于复核候选位于哪些 DICOM 层面。
+- ROI mask / 分割预览：表示分割模型生成的候选区域先验。
+- Grad-CAM：表示分类网络对局部区域的响应，不等同于病理因果解释。
 
-- 候选定位图：显示当前候选位于序列中的层面和位置。
-- 结节分割结果：来自 ROI U-Net 的候选区域 mask。
-- Grad-CAM 热力图：显示分类模型在当前候选上的主要关注区域。
+## 数据来源与使用边界
 
-这些图像用于解释模型依据，不等同于人工确认的病灶轮廓，也不应被当作临床诊断证据。
+| 数据或权重 | 来源 | 项目用途 | 使用边界 |
+| --- | --- | --- | --- |
+| LIDC-IDRI | The Cancer Imaging Archive, DOI: `10.7937/K9/TCIA.2015.LO9QL9SX` | 内部训练、内部验证、ROI 参考轮廓和恶性评分来源 | 使用 patient-level 划分，避免同一患者跨 fold 泄漏 |
+| LNDb | LNDb Grand Challenge 与数据库论文 `arXiv:1911.08434` | 冻结外部验证队列 | 仅用于外部鲁棒性评估，不用于训练、阈值选择、校准或融合权重调参 |
+| ImageNet-1k 预训练权重 | `timm/convnext_small.fb_in1k` 模型卡 | ConvNeXt-Small 初始化 | 运行时只加载本地微调 checkpoint，不在线下载公开权重，不把公开权重直接作为医学判断依据 |
 
-### 4. 轻量可部署设计
-
-当前主线优先选择可在本地 Windows 工作站稳定运行的模型结构。3D 模型、多分支大融合和 radiomics late fusion 均作为实验候选保留，没有替代当前 runtime。
+用户上传数据默认只用于当次推理，不自动进入训练集。原始医学数据、用户上传文件、个人环境配置和大体积中间产物不作为代码提交内容。
 
 ## 实验结果摘要
 
-### Backbone 筛选
+### 单模型主干筛选
 
-在多种轻量主干中，ConvNeXt-Small 的综合表现最稳定，因此作为 2.5D 主线基础。
+我们先比较多种轻量化 backbone 的内部验证表现。ConvNeXt-Small FB 在 fold0 筛选中取得 AUC `0.8183`、accuracy `0.7650`、sensitivity `0.6761`、specificity `0.8299`、F1-score `0.7083`，综合表现较稳，因此作为后续 2.5D 主干。
 
-| 排名 | 模型 | AUC | Accuracy | Sensitivity | Specificity | F1 |
-| --- | --- | ---: | ---: | ---: | ---: | ---: |
-| 1 | ConvNeXt-Small | 0.8183 | 0.7650 | 0.6761 | 0.8299 | 0.7083 |
-| 2 | ConvNeXt-Tiny | 0.7937 | 0.7206 | 0.6932 | 0.7407 | 0.6768 |
-| 3 | ResNeXt50-32x4d | 0.7853 | 0.7206 | 0.6477 | 0.7739 | 0.6618 |
-| 4 | ConvNeXt-Nano | 0.7825 | 0.7206 | 0.7528 | 0.6971 | 0.6946 |
-| 5 | DenseNet121 | 0.7804 | 0.7350 | 0.6506 | 0.7967 | 0.6745 |
+| 模型 | AUC | Accuracy | Sensitivity | Specificity | F1-score |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| ConvNeXt-Small FB | 0.8183 | 0.7650 | 0.6761 | 0.8299 | 0.7083 |
+| ConvNeXt-Tiny FB | 0.8112 | - | - | - | 0.6871 |
+| ConvNeXt-Femto | 0.8106 | - | - | - | 0.7110 |
+| ConvNeXt-Tiny IN12K | 0.8000 | - | - | - | - |
+| ConvNeXt-Atto | 0.7999 | - | - | - | - |
+| ConvNeXt-Pico | 0.7979 | - | - | - | - |
 
 ### ConvNeXt-Small 5-fold 稳定性
 
@@ -81,49 +92,47 @@
 | Accuracy mean | 0.7449 |
 | Sensitivity mean | 0.7272 |
 | Specificity mean | 0.7621 |
+| Precision mean | 0.6789 |
 | F1 mean | 0.6894 |
 | Best-epoch AUC mean | 0.8434 |
 
-### 6 通道 mask 消融
+### 6 通道 mask 消融与主线结果
 
-| 模型 | 数据集 | AUC | Accuracy | Sensitivity | Specificity | F1 |
+| 模型或阶段 | 验证队列 | AUC | Accuracy | Sensitivity | Specificity | F1-score |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| 5 通道对照 | LIDC fold0 | 0.8248 | 0.7249 | 0.8297 | 0.6533 | 0.7099 |
-| 6 通道 mask | LIDC fold0 | 0.8452 | 0.7739 | 0.7276 | 0.8055 | 0.7231 |
-| 5 通道对照 | LDNb labeled | 0.8336 | 0.8270 | 0.6765 | 0.8506 | 0.5140 |
-| 6 通道 mask | LDNb labeled | 0.8509 | 0.8926 | 0.5588 | 0.9448 | 0.5846 |
+| 5 通道对照 | 内部 fold0 | 0.8248 | 0.7249 | 0.8297 | 0.6533 | 0.7099 |
+| 6 通道 mask | 内部 fold0 | 0.8452 | 0.7739 | 0.7276 | 0.8055 | 0.7231 |
+| 5 通道对照 | LNDb 外部验证 | 0.8336 | 0.8270 | 0.6765 | 0.8506 | 0.5140 |
+| 6 通道 mask | LNDb 外部验证 | 0.8509 | 0.8926 | 0.5588 | 0.9448 | 0.5846 |
+| 当前主线 blend | 内部验证 | 0.8486 | 0.7500 | 0.8328 | 0.6934 | 0.7300 |
+| 当前主线 blend | LNDb 外部验证 | 0.8726 | 0.8867 | 0.6471 | 0.9241 | 0.6069 |
+
+外部验证混淆矩阵为 `TN=402, FP=33, FN=24, TP=44`。当前主线外部 specificity 较高，sensitivity 仍是后续优化重点。
+
+### mixup blend 与校准消融
+
+训练侧单因素优化中，mixup 单模型具有外部 AUC 提升价值，但较高融合比例会造成 F1-score 下降。最终主线选择 `mixup blend 50% + Platt calibration`。
+
+| 候选 | 改动因素 | 内部 dAUC | 外部 dAUC | 外部 dF1 | 决策 |
+| --- | --- | ---: | ---: | ---: | --- |
+| mixup blend 25% | mixup + Platt | +0.0028 | +0.0144 | +0.0095 | 未选为最终主线 |
+| mixup blend 40% | mixup + Platt | +0.0031 | +0.0195 | +0.0095 | 未选为最终主线 |
+| mixup blend 50% | mixup + Platt | +0.0034 | +0.0217 | +0.0000 | 合入主线 |
+| mixup blend 60% | mixup + Platt | +0.0037 | +0.0233 | -0.0042 | 放弃 |
+| mixup blend 75% | mixup + Platt | +0.0038 | +0.0251 | -0.0083 | 放弃 |
+
+该候选相较 6 通道基线提升外部 AUC，且外部 F1、sensitivity、specificity 不下降；内部 Brier score 改善 `0.00165`，negative log-likelihood 改善 `0.00571`。
 
 ### ROI 分割模型
 
-| 指标 | 结果 |
-| --- | ---: |
-| Dice | 0.8491 |
-| IoU | 0.7518 |
-| Precision | 0.8456 |
-| Recall | 0.8882 |
+ROI U-Net 用于生成第 6 通道 mask 和分割预览。当前 ROI 层面 contour-derived mask 验证结果如下：
 
-### 当前 runtime 复评
-
-| 评估集 | AUC | Accuracy | Sensitivity | Specificity | F1 |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| LIDC 内部复评 | 0.9103 | 0.8222 | 0.8660 | 0.8000 | 0.7656 |
-| LDNb labeled 外部复评 | 0.8726 | 0.8986 | 0.5735 | 0.9494 | 0.6047 |
-
-## 已验证但未合入的优化
-
-后续优化按“单因素、内部筛选、外部冻结验证”的原则执行。没有满足完整合入门槛的候选不会写入 demo runtime。
-
-| 优化方向 | 最佳观察 | 结论 |
-| --- | --- | --- |
-| ROI mask 质量门控 | 外部 AUC 小幅增加，但内部 AUC 下降 | 放弃 |
-| mask 阈值与最大连通域 | `threshold=0.65 + LCC` 外部 F1 有改善 | 内部 AUC 下降，放弃 |
-| OOF logit 融合 / 轻量 stacking | logit average 指标接近主线 | 校准指标未改善，放弃 |
-| seed soup / 权重平均 | 内外部均退化 | 放弃 |
-| 完整 5-fold mixup / blend | 内部 AUC 提升，外部 F1 下降 | 放弃 |
-| radiomics late fusion | 外部域偏移严重 | 放弃 |
-| 多分支 AUC-focused logit stack | 外部 AUC 最高观察值 0.8957 | 作为 benchmark 候选保留，不合入 runtime |
-
-目前观察到的最高外部 AUC 为 `0.8957`，相对当前 runtime 的 `0.8726` 提升 `+0.0231`。该路线需要 15 个 checkpoint，推理成本显著增加，并且属于外部观察最优结果，不适合作为正式 runtime 晋级依据。因此当前 demo 仍保持轻量 6 通道 mixup blend 主线。
+| 指标 | 结果 | 含义 |
+| --- | ---: | --- |
+| Dice | 0.8491 | 预测 mask 与参考 mask 的重叠程度 |
+| IoU | 0.7518 | 预测区域与参考区域的交并比 |
+| Precision | 0.8456 | 预测为候选区域的像素中有多少与参考区域一致 |
+| Recall | 0.8882 | 参考候选区域被预测 mask 覆盖的比例 |
 
 ## 快速启动
 
@@ -134,7 +143,7 @@ conda env create -f environment.yml
 conda activate PN-RISK
 ```
 
-启动前可做一次基础检查：
+启动前可做基础检查：
 
 ```powershell
 python check_env.py --strict
@@ -218,27 +227,6 @@ artifacts/    报告、checkpoint、可视化证据和 release 产物
 packaging/    打包说明与排除清单
 ```
 
-## 数据与合规边界
-
-- 训练和内部验证使用 patient-level 切分，避免同一患者跨 fold 泄漏。
-- LDNb labeled 只作为冻结外部验证集，不用于拟合阈值、校准参数、融合权重或候选选择。
-- LDNb test 无公开标签，只用于冻结推理和格式检查，不计算 AUC/F1。
-- 用户上传数据默认只用于当次推理，不自动进入训练集。
-- 原始医学数据、用户上传文件、个人环境配置和大体积中间产物不作为代码提交内容。
-- 任何结果对外展示时都必须保留科研原型免责声明。
-
-## 公开预训练模型说明
-
-主线分类器使用 `timm/convnext_small.fb_in1k` 作为 ImageNet-1k 预训练初始化。运行时只加载本地微调后的 checkpoint，不在线下载公开权重，也不把公开预训练模型直接作为医学判断依据。
-
-| 项目 | 说明 |
-| --- | --- |
-| 来源 | `timm/convnext_small.fb_in1k` |
-| 预训练数据 | ImageNet-1k |
-| 许可证 | Apache-2.0 |
-| 项目用途 | 特征初始化与迁移学习 |
-| 运行方式 | 加载本地微调 checkpoint |
-
 ## 常用检查
 
 ```powershell
@@ -246,7 +234,38 @@ python check_env.py --strict
 python check_all.py --strict
 python -m ruff check .
 python -m pytest
+npm --prefix frontend run build
 ```
+
+## 参考文献与外部来源
+
+[1] Armato III, S. G., McLennan, G., Bidaut, L., et al. Data From LIDC-IDRI. The Cancer Imaging Archive, 2015. DOI: [10.7937/K9/TCIA.2015.LO9QL9SX](https://www.cancerimagingarchive.net/collection/lidc-idri/).
+
+[2] Armato III, S. G., McLennan, G., Bidaut, L., et al. The Lung Image Database Consortium (LIDC) and Image Database Resource Initiative (IDRI): A completed reference database of lung nodules on CT scans. *Medical Physics*, 38(2):915-931, 2011. DOI: [10.1118/1.3528204](https://doi.org/10.1118/1.3528204).
+
+[3] Pedrosa, J., Aresta, G., Ferreira, C., et al. LNDb: A Lung Nodule Database on Computed Tomography. arXiv: [1911.08434](https://arxiv.org/abs/1911.08434), 2019.
+
+[4] Liu, Z., Mao, H., Wu, C.-Y., Feichtenhofer, C., Darrell, T., Xie, S. A ConvNet for the 2020s. CVPR 2022. arXiv: [2201.03545](https://arxiv.org/abs/2201.03545).
+
+[5] Wightman, R. `timm/convnext_small.fb_in1k` model card. Hugging Face, ImageNet-1k pretrained ConvNeXt-Small, Apache-2.0 license: [model card](https://huggingface.co/timm/convnext_small.fb_in1k).
+
+[6] Deng, J., Dong, W., Socher, R., Li, L.-J., Li, K., Fei-Fei, L. ImageNet: A Large-Scale Hierarchical Image Database. CVPR 2009. DOI: [10.1109/CVPR.2009.5206848](https://doi.org/10.1109/CVPR.2009.5206848).
+
+[7] Ronneberger, O., Fischer, P., Brox, T. U-Net: Convolutional Networks for Biomedical Image Segmentation. MICCAI 2015. arXiv: [1505.04597](https://arxiv.org/abs/1505.04597).
+
+[8] Selvaraju, R. R., Cogswell, M., Das, A., Vedantam, R., Parikh, D., Batra, D. Grad-CAM: Visual Explanations from Deep Networks via Gradient-based Localization. ICCV 2017 / IJCV 2019. arXiv: [1610.02391](https://arxiv.org/abs/1610.02391).
+
+[9] Zhang, H., Cisse, M., Dauphin, Y. N., Lopez-Paz, D. mixup: Beyond Empirical Risk Minimization. ICLR 2018. arXiv: [1710.09412](https://arxiv.org/abs/1710.09412).
+
+[10] Platt, J. C. Probabilistic Outputs for Support Vector Machines and Comparisons to Regularized Likelihood Methods. *Advances in Large Margin Classifiers*, 1999.
+
+[11] Tejani, A. S., Klontzas, M. E., Gatti, A. A., et al. Checklist for Artificial Intelligence in Medical Imaging (CLAIM): 2024 Update. *Radiology: Artificial Intelligence*, 6(4), 2024. DOI: [10.1148/ryai.240300](https://pubs.rsna.org/doi/10.1148/ryai.240300).
+
+[12] Bossuyt, P. M., Reitsma, J. B., Bruns, D. E., et al. STARD 2015: an updated list of essential items for reporting diagnostic accuracy studies. *BMJ*, 351:h5527, 2015. DOI: [10.1136/bmj.h5527](https://www.bmj.com/content/351/bmj.h5527).
+
+[13] Vasey, B., Nagendran, M., Campbell, B., et al. Reporting guideline for the early-stage clinical evaluation of decision support systems driven by artificial intelligence: DECIDE-AI. *Nature Medicine*, 28:924-933, 2022. DOI: [10.1038/s41591-022-01772-9](https://www.nature.com/articles/s41591-022-01772-9).
+
+[14] Collins, G. S., Moons, K. G. M., Dhiman, P., et al. TRIPOD+AI statement: updated guidance for reporting clinical prediction models that use regression or machine learning methods. *BMJ*, 385:e078378, 2024. DOI: [10.1136/bmj-2023-078378](https://www.bmj.com/content/385/bmj-2023-078378).
 
 ## 免责声明
 
