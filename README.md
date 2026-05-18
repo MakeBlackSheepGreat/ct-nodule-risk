@@ -74,16 +74,66 @@ p    = ConvNeXt-Small(X_6)
 
 ### 单模型主干筛选
 
-我们先比较多种轻量化 backbone 的内部验证表现。ConvNeXt-Small FB 在 fold0 筛选中取得 AUC `0.8183`、accuracy `0.7650`、sensitivity `0.6761`、specificity `0.8299`、F1-score `0.7083`，综合表现较稳，因此作为后续 2.5D 主干。
+我们实际做过多轮单模型或单路线筛选。下表指标均为内部 LIDC patient-level fold0 验证结果，主要用于主干选择和方向筛查；它们不是 LNDb 外部验证结果，也不是最终 runtime 性能。
 
-| 模型 | AUC | Accuracy | Sensitivity | Specificity | F1-score |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| ConvNeXt-Small FB | 0.8183 | 0.7650 | 0.6761 | 0.8299 | 0.7083 |
-| ConvNeXt-Tiny FB | 0.8112 | - | - | - | 0.6871 |
-| ConvNeXt-Femto | 0.8106 | - | - | - | 0.7110 |
-| ConvNeXt-Tiny IN12K | 0.8000 | - | - | - | - |
-| ConvNeXt-Atto | 0.7999 | - | - | - | - |
-| ConvNeXt-Pico | 0.7979 | - | - | - | - |
+第一轮是可下载 2.5D ROI 主干初筛，输入为 5 张相邻 CT slice，验证集为 fold0 的 `834` 个 ROI：
+
+| 模型/路线 | backbone | AUC | Accuracy | Sensitivity | Specificity | F1-score | Best-epoch AUC |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `roi_2p5d_convnext_small` | `convnext_small.fb_in1k` | 0.8183 | 0.7650 | 0.6761 | 0.8299 | 0.7083 | 0.8198 |
+| `roi_2p5d_convnext_tiny` | `convnext_tiny` | 0.7937 | 0.7206 | 0.6932 | 0.7407 | 0.6768 | 0.8280 |
+| `roi_2p5d_resnext50_32x4d` | `resnext50_32x4d.a1_in1k` | 0.7853 | 0.7206 | 0.6477 | 0.7739 | 0.6618 | 0.7853 |
+| `roi_2p5d_convnext_nano` | `convnext_nano.in12k_ft_in1k` | 0.7825 | 0.7206 | 0.7528 | 0.6971 | 0.6946 | 0.7825 |
+| `roi_2p5d_densenet121` | `densenet121.ra_in1k` | 0.7804 | 0.7350 | 0.6506 | 0.7967 | 0.6745 | 0.8039 |
+| `roi_2p5d_efficientnetv2_t` | `efficientnetv2_rw_t.ra2_in1k` | 0.7146 | 0.6871 | 0.4432 | 0.8651 | 0.5445 | 0.7188 |
+| `roi_2p5d_resnet18` | `resnet18` | 0.7065 | 0.6739 | 0.5341 | 0.7759 | 0.5802 | 0.7065 |
+| `roi_2p5d_mobilenetv3_small` | `mobilenetv3_small_100.lamb_in1k` | 0.7003 | 0.6882 | 0.5341 | 0.8008 | 0.5912 | 0.7223 |
+| `roi_2p5d_efficientnet_b0` | `efficientnet_b0.ra_in1k` | 0.6585 | 0.6463 | 0.4688 | 0.7759 | 0.5280 | 0.6585 |
+| `roi_2p5d_swin_tiny` | `swin_tiny_patch4_window7_224.ms_in1k` | 0.6278 | 0.5779 | 0.0000 | 1.0000 | n/a | 0.6494 |
+| `radiomics_logreg` | handcrafted radiomics + logistic regression | 0.6209 | 0.5803 | 0.6847 | 0.5041 | 0.5793 | 0.6209 |
+| `roi_2p5d_focalnet_tiny` | `focalnet_tiny_srf.ms_in1k` | 0.6006 | 0.4221 | 1.0000 | 0.0000 | 0.5936 | 0.6112 |
+
+第二轮专门扩展了 ConvNeXt / ConvNeXt V2 家族。ConvNeXt-Small FB、ConvNeXt-Tiny FB、ConvNeXt-Femto 等 V1 变体整体更稳定；多数组合下的 ConvNeXt V2 在固定 `0.5` 阈值处出现单类输出，因此未进入主线：
+
+| 模型 | timm 名称 | AUC | Accuracy | Sensitivity | Specificity | F1-score | 备注 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| ConvNeXt-Small FB | `convnext_small.fb_in1k` | 0.8183 | 0.7650 | 0.6761 | 0.8299 | 0.7083 | 后续主干 |
+| ConvNeXt-Tiny FB | `convnext_tiny.fb_in1k` | 0.8112 | 0.7554 | 0.6364 | 0.8423 | 0.6871 | TTA 后 AUC 0.8285 |
+| ConvNeXt-Femto | `convnext_femto.d1_in1k` | 0.8106 | 0.7290 | 0.7898 | 0.6846 | 0.7110 | 轻量候选 |
+| ConvNeXt-Tiny IN12K | `convnext_tiny.in12k_ft_in1k` | 0.8000 | 0.7386 | 0.7386 | 0.7386 | 0.7046 | 轻量候选 |
+| ConvNeXt-Atto | `convnext_atto.d2_in1k` | 0.7999 | 0.7446 | 0.7841 | 0.7158 | 0.7216 | 轻量候选 |
+| ConvNeXt-Pico | `convnext_pico.d1_in1k` | 0.7979 | 0.7554 | 0.6932 | 0.8008 | 0.7052 | 轻量候选 |
+| ConvNeXt V2-Pico | `convnextv2_pico.fcmae_ft_in1k` | 0.6128 | 0.5779 | 0.0000 | 1.0000 | n/a | 固定阈值单类输出 |
+| ConvNeXt V2-Nano | `convnextv2_nano.fcmae_ft_in1k` | 0.6103 | 0.4221 | 1.0000 | 0.0000 | 0.5936 | 固定阈值单类输出 |
+| ConvNeXt V2-Atto | `convnextv2_atto.fcmae_ft_in1k` | 0.6098 | 0.5779 | 0.0000 | 1.0000 | n/a | 固定阈值单类输出 |
+| ConvNeXt-Small IN12K | `convnext_small.in12k_ft_in1k` | 0.6001 | 0.4221 | 1.0000 | 0.0000 | 0.5936 | 固定阈值单类输出 |
+| ConvNeXt-Nano | `convnext_nano.in12k_ft_in1k` | 0.5963 | 0.4221 | 1.0000 | 0.0000 | 0.5936 | 固定阈值单类输出 |
+| ConvNeXt-Zepto-RMS | `convnext_zepto_rms.ra4_e3600_r224_in1k` | 0.5908 | 0.5779 | 0.0000 | 1.0000 | n/a | 固定阈值单类输出 |
+| ConvNeXt V2-Femto | `convnextv2_femto.fcmae_ft_in1k` | 0.5771 | 0.4221 | 1.0000 | 0.0000 | 0.5936 | 固定阈值单类输出 |
+| ConvNeXt V2-Tiny | `convnextv2_tiny.fcmae_ft_in1k` | 0.5060 | 0.5779 | 0.0000 | 1.0000 | n/a | 固定阈值单类输出 |
+| ConvNeXt V2-Tiny IN22K | `convnextv2_tiny.fcmae_ft_in22k_in1k` | 0.4483 | 0.5779 | 0.0000 | 1.0000 | n/a | 低于随机排序 |
+
+我们还做过论文结构原型与 3D 单模型探索。这部分主要用于验证路线可行性，很多是 exact attempt 或 proxy，不直接作为正式主线证据：
+
+| 路线 | 类型 | Fold0 AUC | 结论 |
+| --- | --- | ---: | --- |
+| MA-SwinT / Multi-phase proxy | mask-enhanced 2.5D classification | 0.7284 | 未超过 ConvNeXt 主线候选 |
+| Multi-attention malignancy stratification | 2.5D classification | 0.6220 | 未合入 |
+| LungDxFormer exact attempt | 2.5D classification | 0.6182 | 未合入 |
+| MIFNet exact attempt | 2.5D classification | 0.6145 | 未合入 |
+| FocalNeXt exact attempt | 2.5D classification | 0.6139 | 未合入 |
+| MCNN exact attempt | 2.5D classification | 0.6131 | 未合入 |
+| MCAT-Net | 2.5D threshold-attention classification | 0.5992 | 未合入 |
+| GC-WIR | 3D classification | 0.5855 | 未合入 |
+| MAEMC-NET proxy | self-supervised then 2.5D classification | 0.5818 | 未合入 |
+| LNMSNet | 3D multitask route | 0.5611 | weak-mask 条件下未成立 |
+| M3Net | 3D classification | 0.4996 | 未合入 |
+| MedicalNet 3D ResNet18 fallback | 3D classification | 0.4363 | 未合入 |
+| MONAI 3D ResNet / DenseNet early route | 3D classification | 0.4363 | 早期 3D 路线未合入 |
+| LN-DETR | detection route | n/a | 缺少 FROC-ready full CT 检测标注，阻塞 |
+| nnU-Net v2 / MONAI SegResNet | segmentation proxy | n/a | proxy Dice 接近 0，未作为分类主线 |
+
+在后续修复正式 1mm 3D ROI 数据后，MONAI 3D ResNet18 fold0 AUC 为 `0.7777`，MONAI 3D DenseNet121 fold0 AUC 为 `0.7422`。它们说明 3D 路线可继续研究，但仍缺少 5-fold、阈值、校准和外部验证闭环，因此没有替代当前 2.5D 六通道主线。
 
 ### ConvNeXt-Small 5-fold 稳定性
 

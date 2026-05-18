@@ -74,16 +74,66 @@ User-uploaded data is used only for the current inference session by default and
 
 ### Single-Model Backbone Screen
 
-ConvNeXt-Small FB achieved fold0 AUC `0.8183`, accuracy `0.7650`, sensitivity `0.6761`, specificity `0.8299`, and F1-score `0.7083`, making it the most stable lightweight backbone candidate for the 2.5D route.
+The project ran several single-model or single-route screens. All numbers below are internal LIDC patient-level fold0 validation results for model selection and route screening; they are not LNDb external validation results and are not final runtime performance.
 
-| Model | AUC | Accuracy | Sensitivity | Specificity | F1-score |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| ConvNeXt-Small FB | 0.8183 | 0.7650 | 0.6761 | 0.8299 | 0.7083 |
-| ConvNeXt-Tiny FB | 0.8112 | - | - | - | 0.6871 |
-| ConvNeXt-Femto | 0.8106 | - | - | - | 0.7110 |
-| ConvNeXt-Tiny IN12K | 0.8000 | - | - | - | - |
-| ConvNeXt-Atto | 0.7999 | - | - | - | - |
-| ConvNeXt-Pico | 0.7979 | - | - | - | - |
+The first screen compared downloadable 2.5D ROI backbones with five adjacent CT slices as input. The fold0 validation set contains `834` ROI samples:
+
+| Model / Route | Backbone | AUC | Accuracy | Sensitivity | Specificity | F1-score | Best-epoch AUC |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `roi_2p5d_convnext_small` | `convnext_small.fb_in1k` | 0.8183 | 0.7650 | 0.6761 | 0.8299 | 0.7083 | 0.8198 |
+| `roi_2p5d_convnext_tiny` | `convnext_tiny` | 0.7937 | 0.7206 | 0.6932 | 0.7407 | 0.6768 | 0.8280 |
+| `roi_2p5d_resnext50_32x4d` | `resnext50_32x4d.a1_in1k` | 0.7853 | 0.7206 | 0.6477 | 0.7739 | 0.6618 | 0.7853 |
+| `roi_2p5d_convnext_nano` | `convnext_nano.in12k_ft_in1k` | 0.7825 | 0.7206 | 0.7528 | 0.6971 | 0.6946 | 0.7825 |
+| `roi_2p5d_densenet121` | `densenet121.ra_in1k` | 0.7804 | 0.7350 | 0.6506 | 0.7967 | 0.6745 | 0.8039 |
+| `roi_2p5d_efficientnetv2_t` | `efficientnetv2_rw_t.ra2_in1k` | 0.7146 | 0.6871 | 0.4432 | 0.8651 | 0.5445 | 0.7188 |
+| `roi_2p5d_resnet18` | `resnet18` | 0.7065 | 0.6739 | 0.5341 | 0.7759 | 0.5802 | 0.7065 |
+| `roi_2p5d_mobilenetv3_small` | `mobilenetv3_small_100.lamb_in1k` | 0.7003 | 0.6882 | 0.5341 | 0.8008 | 0.5912 | 0.7223 |
+| `roi_2p5d_efficientnet_b0` | `efficientnet_b0.ra_in1k` | 0.6585 | 0.6463 | 0.4688 | 0.7759 | 0.5280 | 0.6585 |
+| `roi_2p5d_swin_tiny` | `swin_tiny_patch4_window7_224.ms_in1k` | 0.6278 | 0.5779 | 0.0000 | 1.0000 | n/a | 0.6494 |
+| `radiomics_logreg` | handcrafted radiomics + logistic regression | 0.6209 | 0.5803 | 0.6847 | 0.5041 | 0.5793 | 0.6209 |
+| `roi_2p5d_focalnet_tiny` | `focalnet_tiny_srf.ms_in1k` | 0.6006 | 0.4221 | 1.0000 | 0.0000 | 0.5936 | 0.6112 |
+
+A second screen focused on ConvNeXt / ConvNeXt V2 variants. ConvNeXt-Small FB, ConvNeXt-Tiny FB, and ConvNeXt-Femto were the most stable V1 candidates. Most ConvNeXt V2 settings collapsed to a single class at the fixed `0.5` threshold and were not promoted:
+
+| Model | timm Name | AUC | Accuracy | Sensitivity | Specificity | F1-score | Note |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| ConvNeXt-Small FB | `convnext_small.fb_in1k` | 0.8183 | 0.7650 | 0.6761 | 0.8299 | 0.7083 | Later main backbone |
+| ConvNeXt-Tiny FB | `convnext_tiny.fb_in1k` | 0.8112 | 0.7554 | 0.6364 | 0.8423 | 0.6871 | TTA AUC 0.8285 |
+| ConvNeXt-Femto | `convnext_femto.d1_in1k` | 0.8106 | 0.7290 | 0.7898 | 0.6846 | 0.7110 | Lightweight candidate |
+| ConvNeXt-Tiny IN12K | `convnext_tiny.in12k_ft_in1k` | 0.8000 | 0.7386 | 0.7386 | 0.7386 | 0.7046 | Lightweight candidate |
+| ConvNeXt-Atto | `convnext_atto.d2_in1k` | 0.7999 | 0.7446 | 0.7841 | 0.7158 | 0.7216 | Lightweight candidate |
+| ConvNeXt-Pico | `convnext_pico.d1_in1k` | 0.7979 | 0.7554 | 0.6932 | 0.8008 | 0.7052 | Lightweight candidate |
+| ConvNeXt V2-Pico | `convnextv2_pico.fcmae_ft_in1k` | 0.6128 | 0.5779 | 0.0000 | 1.0000 | n/a | Single-class output at fixed threshold |
+| ConvNeXt V2-Nano | `convnextv2_nano.fcmae_ft_in1k` | 0.6103 | 0.4221 | 1.0000 | 0.0000 | 0.5936 | Single-class output at fixed threshold |
+| ConvNeXt V2-Atto | `convnextv2_atto.fcmae_ft_in1k` | 0.6098 | 0.5779 | 0.0000 | 1.0000 | n/a | Single-class output at fixed threshold |
+| ConvNeXt-Small IN12K | `convnext_small.in12k_ft_in1k` | 0.6001 | 0.4221 | 1.0000 | 0.0000 | 0.5936 | Single-class output at fixed threshold |
+| ConvNeXt-Nano | `convnext_nano.in12k_ft_in1k` | 0.5963 | 0.4221 | 1.0000 | 0.0000 | 0.5936 | Single-class output at fixed threshold |
+| ConvNeXt-Zepto-RMS | `convnext_zepto_rms.ra4_e3600_r224_in1k` | 0.5908 | 0.5779 | 0.0000 | 1.0000 | n/a | Single-class output at fixed threshold |
+| ConvNeXt V2-Femto | `convnextv2_femto.fcmae_ft_in1k` | 0.5771 | 0.4221 | 1.0000 | 0.0000 | 0.5936 | Single-class output at fixed threshold |
+| ConvNeXt V2-Tiny | `convnextv2_tiny.fcmae_ft_in1k` | 0.5060 | 0.5779 | 0.0000 | 1.0000 | n/a | Single-class output at fixed threshold |
+| ConvNeXt V2-Tiny IN22K | `convnextv2_tiny.fcmae_ft_in22k_in1k` | 0.4483 | 0.5779 | 0.0000 | 1.0000 | n/a | Below-random ranking |
+
+The project also explored paper-inspired architecture prototypes and 3D single models. These were route feasibility screens; many were exact attempts or proxies and are not formal mainline evidence:
+
+| Route | Type | Fold0 AUC | Conclusion |
+| --- | --- | ---: | --- |
+| MA-SwinT / Multi-phase proxy | mask-enhanced 2.5D classification | 0.7284 | Not promoted |
+| Multi-attention malignancy stratification | 2.5D classification | 0.6220 | Not promoted |
+| LungDxFormer exact attempt | 2.5D classification | 0.6182 | Not promoted |
+| MIFNet exact attempt | 2.5D classification | 0.6145 | Not promoted |
+| FocalNeXt exact attempt | 2.5D classification | 0.6139 | Not promoted |
+| MCNN exact attempt | 2.5D classification | 0.6131 | Not promoted |
+| MCAT-Net | 2.5D threshold-attention classification | 0.5992 | Not promoted |
+| GC-WIR | 3D classification | 0.5855 | Not promoted |
+| MAEMC-NET proxy | self-supervised then 2.5D classification | 0.5818 | Not promoted |
+| LNMSNet | 3D multitask route | 0.5611 | Did not hold under weak-mask conditions |
+| M3Net | 3D classification | 0.4996 | Not promoted |
+| MedicalNet 3D ResNet18 fallback | 3D classification | 0.4363 | Not promoted |
+| MONAI 3D ResNet / DenseNet early route | 3D classification | 0.4363 | Early 3D route not promoted |
+| LN-DETR | detection route | n/a | Blocked without FROC-ready full CT detection labels |
+| nnU-Net v2 / MONAI SegResNet | segmentation proxy | n/a | Proxy Dice near 0; not used as classifier mainline |
+
+After the formal 1mm 3D ROI data was repaired, MONAI 3D ResNet18 reached fold0 AUC `0.7777`, and MONAI 3D DenseNet121 reached fold0 AUC `0.7422`. These results keep 3D as a research direction, but they still lack 5-fold validation, thresholding, calibration, and external validation, so they did not replace the current 2.5D six-channel mainline.
 
 ### ConvNeXt-Small 5-Fold Stability
 
