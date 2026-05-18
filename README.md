@@ -1,193 +1,143 @@
-# CT 肺结节风险分级系统
+# CT 肺结节智能分类与可解释性风险分级系统
 
-本项目面向题目三“基于胸部、腹部 CT 影像的智能分割、分类与量化分析”，当前主线聚焦肺结节 2.5D 分类。目标不是只训练一个模型，而是交付一个可复现、可演示、可批量验证的研究原型，输出风险分级、置信度、候选定位、解释证据和结构化报告。
+本项目构建一个基于胸部 CT 的肺结节良恶性风险分级研究原型。系统围绕完整演示链路设计：读取 DICOM 输入，完成候选定位、ROI 分割、2.5D 分类、Grad-CAM 可解释性展示、结构化结果汇总和报告导出。
 
 项目仅用于科研演示和方法验证，不构成临床诊断、治疗建议或正式 Lung-RADS 结论。
 
-## 题目对齐
+## 核心能力
 
-- 分类主线：以肺结节良恶性/风险分级为核心输出。
-- 分割与定位：以候选定位、ROI 分割和 Grad-CAM 证据支撑分类结果。
-- 量化分析：保留直径、体积、形态和结构化字段，便于实验报告和答辩展示。
-- 复现要求：demo 与 benchmark 共用同一推理核心、同一输出结构和同一 warning 规则。
+- 支持上传单个 DICOM 文件或 DICOM 文件夹；文件夹输入会按序列读取并做候选筛选，单文件输入只适合快速演示或烟雾测试。
+- 输出候选级风险分级、恶性概率、置信度提示、候选所在层面、相邻层信息、ROI 分割图和 Grad-CAM 热力图。
+- 前端只负责上传、进度、候选切换、可视化和报告下载；阈值、校准、风险映射和警告规则均由后端统一完成。
+- demo 与 benchmark 共用同一个 `CTNoduleInferenceService` 和同一份 `configs/inference/demo.yml`，避免演示逻辑与评估逻辑分裂。
+- 对缺失 CT 元数据、候选定位回退、模型权重缺失、可解释性图生成失败等情况输出中文警告。
 
-## 项目创新点
+## 当前正式主线
 
-### 1. 2.5D 近邻切片建模
+当前 runtime 以 [configs/inference/demo.yml](configs/inference/demo.yml) 为准。正式主线保持为 6 通道 2.5D ConvNeXt-Small 分类方案：
 
-把结节中心附近的多张 CT slice 作为输入，而不是直接上重 3D 网络。这样既保留了上下文信息，又能控制算力和部署成本，适合 8GB 级本地 GPU 和本地演示场景。
+| 项目 | 当前配置 |
+| --- | --- |
+| `model_version` | `roi-2p5d-convnext-small-segmask-mainline-mixup-blend` |
+| 主干模型 | ConvNeXt-Small |
+| 输入形式 | 5 张相邻 CT slice + 1 张 ROI mask |
+| 分类输入通道 | 6 |
+| 候选定位 | `lung_aware_connected_component_v1` |
+| ROI 分割器 | `roi_2p5d_unet_segmenter` |
+| 分割阈值 | `0.5` |
+| 分类阈值 | `0.3` |
+| 校准方式 | Platt scaling |
+| 模型融合 | 原 6 通道主线 fold0 与 mixup fold0 做 50/50 概率平均 |
+| Grad-CAM | 默认开启 |
 
-### 2. 轻量主干 + patient-level 纪律
+这里的“置信度”不是临床统计意义上的置信区间，而是模型输出概率相对当前阈值的分界距离，用于辅助候选排序和结果复核。
 
-在多种轻量 backbone 中筛选出 ConvNeXt-Small 作为主干，并严格使用 patient-level 5-fold 切分。这个组合让模型在稳定性和可复现性之间取得了比较好的平衡。
+## 技术路线
 
-### 3. ROI mask 作为第 6 通道
+### 1. 2.5D 相邻切片分类
 
-这是当前最核心的创新点。先用 2.5D ROI U-Net 提取候选区域的二值 mask，再把 mask 作为第 6 通道送入分类器。也就是说，分类模型不只看 5 张 CT slice，还能直接利用“哪里是结节”的结构先验。
+系统不直接使用重型 3D 网络作为主线，而是取结节候选中心附近的多张 CT slice 建模。这样可以保留局部上下文，同时把显存、推理时间和部署复杂度控制在本地演示可接受范围内。
 
-这个设计带来的收益很明确：
+### 2. ROI mask 作为第 6 通道
 
-- AUC 提升
-- specificity 提升
-- 输出证据更直观
-- demo 更容易解释
+主线分类器不仅接收 5 张 CT slice，还接收 ROI U-Net 生成的二值 mask。mask 通道提供“模型应该重点关注哪里”的结构先验，使分类器在预测风险时同时利用影像灰度信息和候选区域信息。
 
-代价也同样明确：
+这条路线的收益和代价都很明确：AUC 与 specificity 有提升，结果证据更直观；同时 sensitivity 会受到候选定位和 mask 质量影响，因此系统保留了候选定位回退提示和可视化复核证据。
 
-- sensitivity 会下降一些
-- 对候选定位质量更敏感
+### 3. 可解释性证据链
 
-### 4. 候选定位 + Grad-CAM 的证据链
+每个候选会尽量输出三类证据：
 
-完整 DICOM 文件夹不会被直接当作最终结论输入，而是先经过候选定位，再进入 ROI 分割和分类。最终展示时同时给出候选位置、分割结果和 Grad-CAM 热力图，保证“分到哪里、为什么这么判”是连起来的。
+- 候选定位图：显示当前候选位于序列中的层面和位置。
+- 结节分割结果：来自 ROI U-Net 的候选区域 mask。
+- Grad-CAM 热力图：显示分类模型在当前候选上的主要关注区域。
 
-### 5. demo / benchmark 共享同一推理核心
+这些图像用于解释模型依据，不等同于人工确认的病灶轮廓，也不应被当作临床诊断证据。
 
-demo 和 benchmark 都调用同一个 `CTNoduleInferenceService`。前端只负责展示，后端统一负责输入校验、预处理、模型推理、阈值映射、warning 和报告输出，避免出现“演示一套、评测一套”的问题。
+### 4. 轻量可部署设计
 
-### 6. 轻量可部署
+当前主线优先选择可在本地 Windows 工作站稳定运行的模型结构。3D 模型、多分支大融合和 radiomics late fusion 均作为实验候选保留，没有替代当前 runtime。
 
-项目优先保留能在本地稳定跑通的方案，3D 模型目前只作为对照实验，不抢占主线。这样更符合题目对“轻量化、可部署、临床友好”的偏好。
+## 实验结果摘要
 
-## 实验报告摘要
+### Backbone 筛选
 
-### 数据与边界
+在多种轻量主干中，ConvNeXt-Small 的综合表现最稳定，因此作为 2.5D 主线基础。
 
-- 内部训练与验证主数据：LIDC-IDRI
-- 冻结外部鲁棒性验证：LDNb labeled ROI
-- 冻结推理检查：LDNb test，无标签，不计算 AUC/F1
-- 2.5D 输入形状：`(5, 224, 224)`
-- 当前正式主线：6 通道，5 张 CT slice + 1 张 ROI mask
-- 当前 demo 阈值：`0.3`，阈值来源为 `candidate_blend:mixup_blend0.50_platt_best_f1`
+| 排名 | 模型 | AUC | Accuracy | Sensitivity | Specificity | F1 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | ConvNeXt-Small | 0.8183 | 0.7650 | 0.6761 | 0.8299 | 0.7083 |
+| 2 | ConvNeXt-Tiny | 0.7937 | 0.7206 | 0.6932 | 0.7407 | 0.6768 |
+| 3 | ResNeXt50-32x4d | 0.7853 | 0.7206 | 0.6477 | 0.7739 | 0.6618 |
+| 4 | ConvNeXt-Nano | 0.7825 | 0.7206 | 0.7528 | 0.6971 | 0.6946 |
+| 5 | DenseNet121 | 0.7804 | 0.7350 | 0.6506 | 0.7967 | 0.6745 |
 
-### 1. Backbone 筛选
+### ConvNeXt-Small 5-fold 稳定性
 
-在多个轻量 backbone 中，ConvNeXt-Small 表现最稳，是当前 2.5D 主线的基础。
-
-
-| 排名 | 模型            |    AUC | Accuracy | Sensitivity | Specificity |     F1 |
-| ---- | --------------- | -----: | -------: | ----------: | ----------: | -----: |
-| 1    | ConvNeXt-Small  | 0.8183 |   0.7650 |      0.6761 |      0.8299 | 0.7083 |
-| 2    | ConvNeXt-Tiny   | 0.7937 |   0.7206 |      0.6932 |      0.7407 | 0.6768 |
-| 3    | ResNeXt50-32x4d | 0.7853 |   0.7206 |      0.6477 |      0.7739 | 0.6618 |
-| 4    | ConvNeXt-Nano   | 0.7825 |   0.7206 |      0.7528 |      0.6971 | 0.6946 |
-| 5    | DenseNet121     | 0.7804 |   0.7350 |      0.6506 |      0.7967 | 0.6745 |
-
-### 2. ConvNeXt-Small 5-fold 稳定性
-
-这部分是正式 2.5D 主线的核心证据。
-
-
-| 指标                | 结果   |
-| ------------------- | ------ |
-| AUC mean            | 0.8262 |
-| AUC std             | 0.0079 |
-| Accuracy mean       | 0.7449 |
-| Sensitivity mean    | 0.7272 |
-| Specificity mean    | 0.7621 |
-| F1 mean             | 0.6894 |
+| 指标 | 结果 |
+| --- | ---: |
+| AUC mean | 0.8262 |
+| AUC std | 0.0079 |
+| Accuracy mean | 0.7449 |
+| Sensitivity mean | 0.7272 |
+| Specificity mean | 0.7621 |
+| F1 mean | 0.6894 |
 | Best-epoch AUC mean | 0.8434 |
 
-结论很清楚：ConvNeXt-Small 的 AUC 稳定性较好，适合作为主线分类模型。相比继续堆 3D 重模型，当前阶段更值得把精力放在阈值、校准、候选证据和可解释性上。
+### 6 通道 mask 消融
 
-### 3. ROI mask 第 6 通道消融
+| 模型 | 数据集 | AUC | Accuracy | Sensitivity | Specificity | F1 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 5 通道对照 | LIDC fold0 | 0.8248 | 0.7249 | 0.8297 | 0.6533 | 0.7099 |
+| 6 通道 mask | LIDC fold0 | 0.8452 | 0.7739 | 0.7276 | 0.8055 | 0.7231 |
+| 5 通道对照 | LDNb labeled | 0.8336 | 0.8270 | 0.6765 | 0.8506 | 0.5140 |
+| 6 通道 mask | LDNb labeled | 0.8509 | 0.8926 | 0.5588 | 0.9448 | 0.5846 |
 
-这是当前最重要的创新实验。唯一改变的是：把 5 张 CT slice 扩展为 5 张 CT slice + 1 张 ROI mask。
+### ROI 分割模型
 
-
-| 模型                      | 数据集       |    AUC | Accuracy | Sensitivity | Specificity |     F1 |
-| ------------------------- | ------------ | -----: | -------: | ----------: | ----------: | -----: |
-| 5 通道对照                | LIDC fold0   | 0.8248 |   0.7249 |      0.8297 |      0.6533 | 0.7099 |
-| 6 通道 mask               | LIDC fold0   | 0.8452 |   0.7739 |      0.7276 |      0.8055 | 0.7231 |
-| 5 通道对照                | LDNb labeled | 0.8336 |   0.8270 |      0.6765 |      0.8506 | 0.5140 |
-| 6 通道 mask（阈值优化前） | LDNb labeled | 0.8509 |   0.8926 |      0.5588 |      0.9448 | 0.5846 |
-
-这个结果说明，分割证据确实能帮助分类模型更好地聚焦结节区域，尤其能提升 AUC 和 specificity。它也说明当前系统不是“单纯分类器”，而是一个带有结构先验的 2.5D 分类框架。
-
-### 4. ROI 分割模型
-
-ROI 分割模型是第 6 通道的证据来源。
-
-
-| 指标      |   结果 |
-| --------- | -----: |
-| Dice      | 0.8491 |
-| IoU       | 0.7518 |
+| 指标 | 结果 |
+| --- | ---: |
+| Dice | 0.8491 |
+| IoU | 0.7518 |
 | Precision | 0.8456 |
-| Recall    | 0.8882 |
+| Recall | 0.8882 |
 
-### 5. 3D 基线对照
+### 当前 runtime 复评
 
-3D 路线已经做了探索，但当前还不足以替代 2.5D 主线。
+| 评估集 | AUC | Accuracy | Sensitivity | Specificity | F1 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| LIDC 内部复评 | 0.9103 | 0.8222 | 0.8660 | 0.8000 | 0.7656 |
+| LDNb labeled 外部复评 | 0.8726 | 0.8986 | 0.5735 | 0.9494 | 0.6047 |
 
+## 已验证但未合入的优化
 
-| 模型                 |    AUC | 说明               |
-| -------------------- | -----: | ------------------ |
-| MONAI 3D ResNet18    | 0.7777 | 当前最好的 3D 对照 |
-| MONAI 3D DenseNet121 | 0.7422 | 固定阈值下偏保守   |
+后续优化按“单因素、内部筛选、外部冻结验证”的原则执行。没有满足完整合入门槛的候选不会写入 demo runtime。
 
-## 当前正式主线模型
+| 优化方向 | 最佳观察 | 结论 |
+| --- | --- | --- |
+| ROI mask 质量门控 | 外部 AUC 小幅增加，但内部 AUC 下降 | 放弃 |
+| mask 阈值与最大连通域 | `threshold=0.65 + LCC` 外部 F1 有改善 | 内部 AUC 下降，放弃 |
+| OOF logit 融合 / 轻量 stacking | logit average 指标接近主线 | 校准指标未改善，放弃 |
+| seed soup / 权重平均 | 内外部均退化 | 放弃 |
+| 完整 5-fold mixup / blend | 内部 AUC 提升，外部 F1 下降 | 放弃 |
+| radiomics late fusion | 外部域偏移严重 | 放弃 |
+| 多分支 AUC-focused logit stack | 外部 AUC 最高观察值 0.8957 | 作为 benchmark 候选保留，不合入 runtime |
 
-当前项目主线以 `configs/inference/demo.yml` 为准，已经合入 6 通道 ROI mask 分类方案。也就是说，系统现在调用的是 5 张 CT slice + 1 张 ROI U-Net mask 的 ConvNeXt-Small 分类器。
+目前观察到的最高外部 AUC 为 `0.8957`，相对当前 runtime 的 `0.8726` 提升 `+0.0231`。该路线需要 15 个 checkpoint，推理成本显著增加，并且属于外部观察最优结果，不适合作为正式 runtime 晋级依据。因此当前 demo 仍保持轻量 6 通道 mixup blend 主线。
 
-### 6 通道正式主线
-
-- `model_version`: `roi-2p5d-convnext-small-segmask-mainline-mixup-blend`
-- `model_family`: `roi_2p5d_convnext_small_segmask`
-- `input_channels`: 6
-- `candidate_localization_method`: `lung_aware_connected_component_v1`
-- `segmenter_model_family`: `roi_2p5d_unet_segmenter`
-- `segmenter_threshold`: 0.5
-- `threshold`: 0.3
-- `threshold_source`: `candidate_blend:mixup_blend0.50_platt_best_f1`
-- `calibration`: `platt`
-- `member_weights`: 原 6 通道主线 fold0 与 mixup fold0 各 0.5
-- `role`: 当前项目正式主线，已完成 operating point 优化，并合入 mixup 50/50 blend
-
-### 公开预训练模型来源与合规说明
-
-主线分类器使用 `timm/convnext_small.fb_in1k` 作为初始化 backbone，属于 ImageNet-1k 预训练权重，模型卡和生态引用可追溯，许可证为 Apache-2.0。项目只把它当作特征初始化起点，随后在 LIDC ROI 数据上进行本地微调，不把公开权重直接当作最终医学结论。
-
-- 来源：`timm/convnext_small.fb_in1k`
-- 预训练数据：ImageNet-1k
-- 许可证：Apache-2.0
-- 用途：仅用于初始化和迁移学习，不作为医疗判断依据
-- 运行方式：demo 只加载本地微调 checkpoint，不在运行时在线下载公开权重
-- 合规边界：公开权重的使用、训练日志和实验报告都保留在项目内，结果仅用于科研演示和方法验证
-
-### 5 通道对照基线
-
-- `model_version`: `roi-2p5d-convnext-small-5fold-tta-mainline-v6`
-- `model_family`: `roi_2p5d_convnext_small`
-- `input_channels`: 5
-- `threshold`: 0.4
-- `role`: 历史 5-fold 对照基线，用来说明 6 通道方案相对 5 通道方案的改进
-
-6 通道模型已经作为本项目正式主线合入。第一阶段 operating point 优化后，AUC 保持不变，LDNb labeled F1 从 `0.5846` 提到 `0.6069`，sensitivity 从 `0.5588` 提到 `0.6471`。随后按单因素顺序跑了 focal loss、balanced sampler、label smoothing、mixup、cutmix、warmup cosine、EMA 和 SWA；其中 mixup 单模型外部 AUC 提升明显但固定阈值下 F1 不过线。进一步做“原主线 + mixup”50/50 blend 后，LDNb labeled AUC 从 `0.8509` 提升到 `0.8726`，F1、sensitivity、specificity 均不低于原主线，并且内部校准指标更好，因此合入主线。报告中仍然保留 5 通道结果，是为了说明创新点带来的增益和代价。
-
-## 前端简介
-
-前端使用 React + TypeScript + Vite，职责很简单：
-
-- 上传单个 DICOM 或 DICOM 文件夹
-- 显示分析进度、候选定位、分割结果和 Grad-CAM
-- 展示当前风险分级、置信度和结构化结果
-- 导出结果报告
-
-前端不负责阈值、风险映射和推理逻辑，这些都由后端统一完成。当前界面也已经去掉了完整阅片工具和三维重建视图，保持演示轻量、直接、可用。
-
-这里的“置信度”指的是预测概率相对当前阈值的分界距离，用来辅助排序和复核，不是临床意义上的置信区间。
-
-## 快速开始
+## 快速启动
 
 推荐使用 Conda 环境 `PN-RISK`。
 
 ```powershell
 conda env create -f environment.yml
 conda activate PN-RISK
+```
 
+启动前可做一次基础检查：
+
+```powershell
 python check_env.py --strict
-python -m ruff check .
 python -m pytest tests\smoke\test_quickstart_commands.py tests\unit\test_config_loading.py -q
 ```
 
@@ -197,7 +147,12 @@ python -m pytest tests\smoke\test_quickstart_commands.py tests\unit\test_config_
 .\start_demo.bat
 ```
 
-脚本会分别打开后端和前端日志窗口，并自动打开 `http://127.0.0.1:5173/`。停止演示时关闭这两个日志窗口即可。
+脚本会打开两个 PowerShell 窗口：
+
+- 后端：`http://127.0.0.1:8000`
+- 前端：`http://127.0.0.1:5173`
+
+停止演示时关闭这两个窗口即可。
 
 手动启动后端：
 
@@ -215,18 +170,9 @@ npm run dev
 
 浏览器打开 `http://127.0.0.1:5173/`。
 
-运行 benchmark：
-
-```powershell
-python scripts\benchmark_lidc.py `
-  --config configs\inference\demo.yml `
-  --manifest data\interim\benchmark\lidc_benchmark_manifest.example.csv `
-  --output artifacts\reports\lidc_benchmark.json
-```
-
 ## 复现实验
 
-### 2.5D 数据链路
+### 数据处理
 
 ```powershell
 python scripts\inspect_data.py --config configs\paths.example.yml
@@ -237,18 +183,63 @@ python scripts\preprocess_lidc.py --config configs\preprocess\lidc_roi.yml
 python scripts\make_roi_dataset.py --config configs\data\lidc_roi.yml
 ```
 
-### 训练与实验
+### 训练与评估
 
 ```powershell
 python scripts\train_roi_classifier.py --config configs\train\roi_2p5d_convnext_small.yml
 python scripts\train_convnext_small_5fold.py --config configs\experiments\convnext_small_5fold.yml
 python scripts\evaluate_convnext_small_ablation_lidc_lndb.py --config configs\experiments\convnext_small_ablation_lidc_lndb.yml
 python scripts\train_roi_segmenter.py --config configs\train\roi_2p5d_unet_segmenter.yml
-python scripts\train_roi_3d_classifier.py --config configs\train\roi_3d_monai_resnet18.yml --dry-run
-python scripts\train_3d_models_fold0.py --config configs\experiments\3d_models_fold0.yml
+python scripts\run_segmask_mainline_optimization.py --config configs\experiments\segmask_mainline_optimization.yml
+python scripts\run_mainline_four_point_optimization.py --config configs\experiments\mainline_four_point_optimization.yml --stage all
+python scripts\run_second_round_refinement.py --config configs\experiments\second_round_refinement.yml --stage all
 ```
 
-### 质量检查
+### Benchmark
+
+```powershell
+python scripts\benchmark_lidc.py `
+  --config configs\inference\demo.yml `
+  --manifest data\interim\benchmark\lidc_benchmark_manifest.example.csv `
+  --output artifacts\reports\lidc_benchmark.json
+```
+
+## 项目结构
+
+```text
+app/          FastAPI API、运行时适配和启动入口
+frontend/     React + TypeScript + Vite 前端
+configs/      数据、预处理、训练、推理和实验配置
+src/          共享核心代码
+scripts/      命令行入口和实验脚本
+tests/        unit / smoke / integration 测试
+docs/         架构、模型和报告文档
+artifacts/    报告、checkpoint、可视化证据和 release 产物
+packaging/    打包说明与排除清单
+```
+
+## 数据与合规边界
+
+- 训练和内部验证使用 patient-level 切分，避免同一患者跨 fold 泄漏。
+- LDNb labeled 只作为冻结外部验证集，不用于拟合阈值、校准参数、融合权重或候选选择。
+- LDNb test 无公开标签，只用于冻结推理和格式检查，不计算 AUC/F1。
+- 用户上传数据默认只用于当次推理，不自动进入训练集。
+- 原始医学数据、用户上传文件、个人环境配置和大体积中间产物不作为代码提交内容。
+- 任何结果对外展示时都必须保留科研原型免责声明。
+
+## 公开预训练模型说明
+
+主线分类器使用 `timm/convnext_small.fb_in1k` 作为 ImageNet-1k 预训练初始化。运行时只加载本地微调后的 checkpoint，不在线下载公开权重，也不把公开预训练模型直接作为医学判断依据。
+
+| 项目 | 说明 |
+| --- | --- |
+| 来源 | `timm/convnext_small.fb_in1k` |
+| 预训练数据 | ImageNet-1k |
+| 许可证 | Apache-2.0 |
+| 项目用途 | 特征初始化与迁移学习 |
+| 运行方式 | 加载本地微调 checkpoint |
+
+## 常用检查
 
 ```powershell
 python check_env.py --strict
@@ -257,35 +248,6 @@ python -m ruff check .
 python -m pytest
 ```
 
-## 项目结构
-
-```text
-app/          # FastAPI API、运行时适配和启动入口
-frontend/     # React + TypeScript + Vite 前端
-configs/      # 数据、预处理、训练、推理、实验配置
-src/          # 共享核心代码
-scripts/      # 命令行入口和实验脚本
-tests/        # unit / smoke / integration / fixtures
-docs/         # 研究、架构、隐私、报告文档
-artifacts/    # 报告、checkpoint、visual evidence、release
-packaging/    # 打包说明与排除清单
-```
-
-## 数据与边界
-
-- 训练和内部验证只使用患者级隔离的数据切分。
-- 用户上传默认只用于当次推理，不自动进入训练集。
-- LDNb labeled 只做冻结外部鲁棒性验证，不反向调阈值或融合权重。
-- LDNb test 无标签，只能做冻结推理和格式检查。
-- 任何对外结果都必须带科研原型免责声明。
-
-## 参考报告
-
-- `artifacts/reports/convnext_small_5fold_summary.json`
-- `artifacts/reports/segmask_classification/segmask_ablation_fold0_summary.md`
-- `artifacts/reports/roi_segmenter/roi_2p5d_unet_segmenter_fold0_report.json`
-- `artifacts/reports/lndb_labeled_benchmark_v6.json`
-
 ## 免责声明
 
-本项目为科研和方法验证原型。结果只用于演示和方法验证，不构成临床诊断、治疗建议或正式 Lung-RADS 结论。
+本项目为科研和方法验证原型。系统输出仅用于演示、复核和方法研究，不构成临床诊断、治疗建议或正式 Lung-RADS 结论。

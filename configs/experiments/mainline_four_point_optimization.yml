@@ -1,0 +1,58 @@
+experiment:
+  name: mainline_four_point_optimization
+  runtime_config: configs/inference/demo.yml
+  output_dir: artifacts/reports/mainline_four_point_optimization
+  summary_json: artifacts/reports/mainline_four_point_optimization/summary.json
+  summary_md: artifacts/reports/mainline_four_point_optimization/summary.md
+  summary_csv: artifacts/reports/mainline_four_point_optimization/summary.csv
+  boundary: >
+    Four staged mainline optimizations for the current 6-channel demo. LIDC is
+    used for internal validation, threshold/fusion fitting, and candidate
+    selection. LDNb labeled ROI is frozen external validation only.
+
+data:
+  lidc_roi_dataset_csv: data/processed/metadata/lidc_roi_2p5d_segmask_dataset.csv
+  lidc_base_dataset_csv: data/processed/metadata/lidc_roi_2p5d_from_3d_dataset.csv
+  lndb_labeled_roi_metadata_csv: data/processed/metadata/lndb_labeled_roi_segmask_preprocessed.csv
+  lndb_base_roi_metadata_csv: data/processed/metadata/lndb_labeled_roi_preprocessed.csv
+  folds: [0, 1, 2, 3, 4]
+
+runtime_defaults:
+  timm_name: convnext_small.fb_in1k
+  channels: 6
+  base_channels: 5
+  batch_size: 16
+  device_policy: auto
+  sensitivity_drop_tolerance: 0.03
+
+mask_quality:
+  min_area_px: 32
+  max_area_px: 1800
+  min_lcc_ratio: 0.90
+  policies:
+    - zero_invalid_mask
+    - largest_component_invalid_mask
+
+mask_threshold_lcc:
+  thresholds: [0.35, 0.45, 0.50, 0.55, 0.65]
+  largest_component_only: true
+  lndb_reuse_probability: true
+  segmenter_checkpoint: artifacts/checkpoints/roi-2p5d-unet-segmenter_fold0_best.pt
+  segmenter_input_channels: 5
+  segmenter_base_channels: 24
+  segmenter_image_size: 128
+
+fusion:
+  methods:
+    - probability_average
+    - logit_average
+    - logit_stack
+  stacking_l2_c: 1.0
+  random_state: 42
+
+seed_soup:
+  checkpoint_glob: artifacts/checkpoints/roi-convnext-small-segmask_*_fold0.pt
+  max_members: 5
+  output_checkpoint: artifacts/checkpoints/roi-convnext-small-segmask_seed_soup_fold0.pt
+  train_missing_seeds: false
+  extra_seed_count: 2

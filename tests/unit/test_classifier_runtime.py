@@ -51,6 +51,21 @@ def test_ensemble_classifier_respects_member_weights(monkeypatch):
     assert ensemble.predict_proba(Path("sample.npz")) == pytest.approx(0.65)
 
 
+def test_ensemble_classifier_supports_logit_average_fusion(monkeypatch):
+    FakeMemberClassifier.calls = []
+    FakeMemberClassifier.next_scores = [0.2, 0.8]
+    monkeypatch.setattr(classifier, "TimmRoiClassifier", FakeMemberClassifier)
+    ensemble = classifier.TimmRoiEnsembleClassifier(
+        members=[
+            {"checkpoint_path": "a.pt", "timm_name": "convnext_small.fb_in1k", "channels": 5},
+            {"checkpoint_path": "b.pt", "timm_name": "convnext_small.fb_in1k", "channels": 5},
+        ],
+        fusion={"method": "logit_average"},
+    )
+
+    assert ensemble.predict_proba(Path("sample.npz")) == pytest.approx(0.5)
+
+
 def test_load_classifier_prefers_existing_model_members(monkeypatch, tmp_path):
     first = tmp_path / "fold0.pt"
     second = tmp_path / "fold1.pt"
@@ -59,11 +74,12 @@ def test_load_classifier_prefers_existing_model_members(monkeypatch, tmp_path):
     captured = {}
 
     class FakeEnsemble:
-        def __init__(self, members, device_policy="auto", tta_views=None, member_weights=None):
+        def __init__(self, members, device_policy="auto", tta_views=None, member_weights=None, fusion=None):
             captured["members"] = members
             captured["device_policy"] = device_policy
             captured["tta_views"] = tta_views
             captured["member_weights"] = member_weights
+            captured["fusion"] = fusion
 
     monkeypatch.setattr(classifier, "TimmRoiEnsembleClassifier", FakeEnsemble)
     result = classifier.load_classifier(
@@ -77,6 +93,7 @@ def test_load_classifier_prefers_existing_model_members(monkeypatch, tmp_path):
                     {"checkpoint_path": str(second), "timm_name": "convnext_small.fb_in1k", "channels": 5},
                 ],
                 "member_weights": [0.25, 0.75],
+                "fusion": {"method": "logit_average"},
             }
         }
     )
@@ -86,6 +103,7 @@ def test_load_classifier_prefers_existing_model_members(monkeypatch, tmp_path):
     assert captured["device_policy"] == "cpu"
     assert captured["tta_views"] == [{"name": "identity", "crop_pct": 1.0}]
     assert captured["member_weights"] == [0.25, 0.75]
+    assert captured["fusion"] == {"method": "logit_average"}
 
 
 def test_calibrated_classifier_wraps_probability():

@@ -94,18 +94,18 @@ def diagnosis_markdown(result: dict[str, Any] | None = None) -> str:
 
     return f"""
 <div class="analysis-card">
-  <div class="replica-card-title"><span>2</span><b>分析结果与风险评估</b><i aria-hidden="true">固定</i></div>
+  <div class="replica-card-title"><span>2</span><b>候选级风险与证据汇总</b><i aria-hidden="true">复核</i></div>
   <div class="risk-row">
     <div class="risk-circle-card">
-      <h3>恶性风险概率</h3>
+      <h3>候选恶性概率</h3>
       <div class="big-ring danger" style="--value:{malignant_value:.1f};"><strong>{probability_text}</strong></div>
     </div>
     <div class="risk-circle-card">
-      <h3>良性概率</h3>
+      <h3>候选良性概率</h3>
       <div class="big-ring safe" style="--value:{benign_value:.1f};"><strong>{benign_text}</strong></div>
     </div>
     <div class="risk-grade-card {risk_class}">
-      <h3>最终风险分级</h3>
+      <h3>候选风险等级</h3>
       <strong>{escape(risk_label)}</strong>
       <em>▲</em>
       <span>{escape(risk_note)}</span>
@@ -118,7 +118,7 @@ def diagnosis_markdown(result: dict[str, Any] | None = None) -> str:
     </div>
     <ul>
       <li><b>模型类型：</b><span>2.5D 深度学习分类模型</span></li>
-      <li><b>数据集：</b><span>LIDC-IDRI</span></li>
+      <li><b>分析对象：</b><span>当前上传 DICOM 候选 ROI</span></li>
       <li><b>输入尺寸：</b><span>{escape(input_size)}</span></li>
       <li><b>推理耗时：</b><span>{escape(elapsed_text)}</span></li>
       <li><b>模型版本：</b><span>{escape(model_version)}</span></li>

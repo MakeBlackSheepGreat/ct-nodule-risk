@@ -20,6 +20,7 @@ from src.models.registry import checkpoint_status
 from src.models.roi_segmenter import load_roi_segmenter
 from src.preprocess.dicom_series import prepare_dicom_series_candidates
 from src.preprocess.input_validation import validate_input
+from src.preprocess.mask_postprocess import postprocess_mask_channel
 from src.reports.single_case import write_single_case_report
 from src.reports.writers import write_json, write_markdown
 from src.utils.config import load_yaml
@@ -126,19 +127,48 @@ class CTNoduleInferenceService:
             }
         with np.load(path, allow_pickle=False) as data:
             image = np.asarray(data["image"], dtype=np.float32)
+        post_cfg = self.runtime.get("mask_channel_postprocess") or {}
         if image.ndim >= 3 and image.shape[0] >= self._classification_input_channels():
-            return path, {
-                "classification_input_path": str(path),
-                "classification_input_channels": int(image.shape[0]),
+            if not bool(post_cfg.get("enabled", False)):
+                return path, {
+                    "classification_input_path": str(path),
+                    "classification_input_channels": int(image.shape[0]),
+                    "classification_mask_channel_enabled": True,
+                    "classification_mask_source": "existing_input_channel",
+                }
+            combined = image[: self._classification_input_channels()].astype(np.float32)
+            processed_mask, post_summary = postprocess_mask_channel(combined[-1], post_cfg)
+            combined[-1] = processed_mask
+            out_root = Path(output_dir) if output_dir else Path("artifacts/runtime_segmask_inputs") / path_to_case_id(path)
+            out_dir = ensure_dir(out_root / "classification_inputs")
+            stem = candidate_id or path.stem
+            out_path = out_dir / f"{stem}_postprocessed_input.npz"
+            np.savez_compressed(
+                out_path,
+                image=combined,
+                source_roi_path=str(path),
+                mask_channel_postprocess=post_summary,
+            )
+            return out_path, {
+                "classification_input_path": str(out_path),
+                "classification_input_channels": int(combined.shape[0]),
                 "classification_mask_channel_enabled": True,
-                "classification_mask_source": "existing_input_channel",
+                "classification_mask_source": "existing_input_channel_postprocessed",
+                "classification_base_roi_path": str(path),
+                "mask_channel_postprocess": post_summary,
             }
         base_channels = self._base_input_channels()
         stack = self._select_channels(image, base_channels)
         mask_probability = self.segmenter.predict_mask(path)
         mask_probability = self._resize_mask(mask_probability, stack.shape[-2:])
         threshold = float(self.runtime.get("segmenter_threshold", 0.5))
-        mask_channel = (mask_probability >= threshold).astype(np.float32)[None, :, :]
+        post_cfg = {"threshold": threshold} | (self.runtime.get("mask_channel_postprocess") or {})
+        if bool(post_cfg.get("enabled", False)):
+            processed_mask, post_summary = postprocess_mask_channel(mask_probability, post_cfg)
+        else:
+            processed_mask = (mask_probability >= threshold).astype(np.float32)
+            post_summary = {"enabled": False, "threshold": threshold, "action": "threshold_only"}
+        mask_channel = processed_mask.astype(np.float32)[None, :, :]
         combined = np.concatenate([stack, mask_channel], axis=0).astype(np.float32)
         out_root = Path(output_dir) if output_dir else Path("artifacts/runtime_segmask_inputs") / path_to_case_id(path)
         out_dir = ensure_dir(out_root / "classification_inputs")
@@ -151,6 +181,7 @@ class CTNoduleInferenceService:
             mask_probability=mask_probability.astype(np.float32),
             source_roi_path=str(path),
             mask_channel_source=str(self.runtime.get("classification_mask_channel_source", "roi_segmenter")),
+            mask_channel_postprocess=post_summary,
         )
         return out_path, {
             "classification_input_path": str(out_path),
@@ -158,6 +189,7 @@ class CTNoduleInferenceService:
             "classification_mask_channel_enabled": True,
             "classification_mask_source": str(self.runtime.get("classification_mask_channel_source", "roi_segmenter")),
             "classification_base_roi_path": str(path),
+            "mask_channel_postprocess": post_summary,
         }
 
     def _visual_evidence(self, input_path: str | Path, validation_input_type: str, metadata: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any], list[dict[str, object]]]:

@@ -56,7 +56,7 @@ def runtime_header_html(
     mask_channel: bool,
     classification_note: str,
 ) -> str:
-    mask_text = "ROI mask 已启用" if mask_channel else "ROI mask 未启用"
+    mask_text = "ROI 掩膜已启用" if mask_channel else "ROI 掩膜未启用"
     title = "基于胸部CT的肺结节智能分类与可解释性恶性风险分级系统构建"
     subtitle = (
         "Intelligent Classification and Explainable Malignancy Risk Grading System "
@@ -64,14 +64,6 @@ def runtime_header_html(
     )
     return f"""
 <header class="replica-header">
-  <div class="replica-logo" aria-hidden="true">
-    <svg viewBox="0 0 64 64" role="img">
-      <path d="M32 3 56 17v30L32 61 8 47V17L32 3Z" fill="#eef5ff" stroke="#2563eb" stroke-width="3"/>
-      <path d="M28 19c-7 3-10 12-10 24 0 5 4 8 9 5 4-2 4-10 4-17 0-6-1-10-3-12Z" fill="#2f6bff"/>
-      <path d="M36 19c7 3 10 12 10 24 0 5-4 8-9 5-4-2-4-10-4-17 0-6 1-10 3-12Z" fill="#2f6bff"/>
-      <path d="M32 14v35" stroke="#174ea6" stroke-width="3" stroke-linecap="round"/>
-    </svg>
-  </div>
   <div class="replica-title">
     <h1>{title}</h1>
     <p>{subtitle}</p>
@@ -83,7 +75,7 @@ def runtime_header_html(
     </div>
     <div class="top-info-card wide">
       <span class="stack-icon">◈</span>
-      <div><b>数据集：LIDC-IDRI</b><small>133 x 512 x 512 (DICOM)</small></div>
+      <div><b>DICOM 序列分析</b><small>按实际上传切片数解析</small></div>
     </div>
     <span class="header-status-pill">研究演示</span>
     <span class="header-status-pill">非临床诊断</span>
@@ -108,10 +100,9 @@ def card_title(step: int, title: str) -> str:
 def upload_box_html() -> str:
     return """
 <div class="upload-replica-box">
-  <div class="cloud-icon">☁</div>
   <strong>上传 DICOM 文件或文件夹</strong>
-  <span>支持 .dcm / 文件夹（LIDC-IDRI 格式）</span>
-  <small>133 × 512 × 512 切片</small>
+  <span>单个 DICOM：仅基于该切片尝试候选定位，不能代表完整 CT 序列。</span>
+  <small>DICOM 文件夹：按完整 CT 序列解析，自动筛选候选并输出候选级风险概率。</small>
 </div>
 """
 
@@ -145,12 +136,12 @@ def runtime_settings_html(
     <div class="readonly-value">{input_channels} 通道 <span>2.5D ROI</span></div>
   </div>
   <div class="current-case-chip">
-    <b>默认示例</b>
-    <span>{escape(current_case_label or "LIDC-IDRI-0001 本地 133 张 DICOM 序列")}</span>
-    <small>{escape(current_case_path or "LIDC-IDRI/lidc_idri/LIDC-IDRI-0001")}</small>
+    <b>当前输入</b>
+    <span>{escape(current_case_label or "等待上传 DICOM")}</span>
+    <small>{escape(current_case_path or "完成上传后显示路径")}</small>
   </div>
   <div class="hidden-runtime-meta">
-    ROI mask {escape(mask_text)} · ROI 分割 {escape(segmenter_text)} · Grad-CAM {escape(gradcam_text)} · {input_channels} 通道
+    ROI 掩膜 {escape(mask_text)} · ROI 分割 {escape(segmenter_text)} · Grad-CAM {escape(gradcam_text)} · {input_channels} 通道
   </div>
 </div>
 """
@@ -180,9 +171,19 @@ def viewer_toolbar_html() -> str:
     return """
 <div class="viewer-control-row">
   <span class="viewer-mode-label">候选证据预览</span>
-  <span class="readonly-pill">窗宽 1500 / 窗位 -600</span>
 </div>
 """
+
+
+def _candidate_method_label(method: Any) -> str:
+    text = str(method or "").strip()
+    if not text:
+        return "暂无"
+    labels = {
+        "lung_aware_connected_component_v1": "肺野启发式连通域筛选",
+        "heuristic_candidate_count_and_bbox": "启发式候选计数与边界框",
+    }
+    return labels.get(text, "其他候选定位流程")
 
 
 def viewer_note_markdown(result: dict[str, Any] | None = None) -> str:
@@ -211,7 +212,7 @@ def layer_controls_markdown(result: dict[str, Any] | None = None) -> str:
     locator_state = "可用" if primary.get("preview_path") else "暂无"
     return f"""
 <div class="tool-card layer-control">
-  <div class="tool-card-title">图层状态 <small>真实控件在下方</small></div>
+  <div class="tool-card-title">证据图生成状态 <small>仅供复核</small></div>
   <div class="layer-status-row"><span>定位标记</span><b>{escape(locator_state)}</b></div>
   <div class="layer-status-row"><span>ROI 分割</span><b>{escape(mask_state)}</b></div>
   <div class="layer-status-row"><span>Grad-CAM</span><b>{escape(heatmap_state)}</b></div>
@@ -220,15 +221,7 @@ def layer_controls_markdown(result: dict[str, Any] | None = None) -> str:
 
 
 def tool_panel_markdown(result: dict[str, Any] | None = None) -> str:
-    return f"""
-<div class="tool-card">
-  <div class="tool-card-title">阅片工具 <small>未启用</small></div>
-  <div class="tool-disabled-note" aria-disabled="true">
-    当前页面仅提供候选证据预览；放大、平移、测量、全屏等专业阅片工具未启用。
-  </div>
-</div>
-{layer_controls_markdown(result)}
-"""
+    return layer_controls_markdown(result)
 
 
 def series_summary_markdown(result: dict[str, Any] | None = None) -> str:
@@ -239,9 +232,10 @@ def series_summary_markdown(result: dict[str, Any] | None = None) -> str:
     series = result.get("series_summary", {}) or {}
     shape = series.get("shape_zyx") or []
     shape_text = " × ".join(str(item) for item in shape) if shape else "暂无"
+    method = _candidate_method_label(series.get("candidate_method"))
     return f"""
 <div class="series-inline">
-  切片 {escape(str(series.get("slice_count") or "暂无"))} · 尺寸 {escape(shape_text)} · 候选 {escape(str(result.get("candidate_count") if result.get("candidate_count") is not None else "暂无"))}
+  切片 {escape(str(series.get("slice_count") or "暂无"))} · 尺寸 {escape(shape_text)} · 定位方法 {escape(method)} · 候选 {escape(str(result.get("candidate_count") if result.get("candidate_count") is not None else "暂无"))}
 </div>
 """
 
@@ -329,7 +323,7 @@ def risk_factor_bars_markdown(result: dict[str, Any] | None = None) -> str:
     factors = [
         ("分类恶性概率", probability),
         ("候选定位置信", confidence),
-        ("ROI mask 可用", mask_score),
+        ("ROI 掩膜可用", mask_score),
         ("Grad-CAM 可用", heatmap_score),
         ("候选数量提示", candidate_count),
     ]
@@ -397,20 +391,7 @@ def inference_log_markdown(result: dict[str, Any] | None = None) -> str:
 
 
 def reconstruction_markdown(result: dict[str, Any] | None = None) -> str:
-    primary = _primary_candidate(result)
-    active = bool(primary)
-    marker = "active" if active else ""
-    return f"""
-<div class="explain-card reconstruction-card">
-  <div class="explain-title">三维重建视图<small>占位</small></div>
-  <div class="lung-3d-scene">
-    <div class="lung-wire left"></div>
-    <div class="lung-wire right"><i class="{marker}"></i></div>
-    <div class="trachea"></div>
-    <div class="scene-tools"><span>⟳</span><span>↻</span><i></i><em>不透明度</em><b></b></div>
-  </div>
-</div>
-"""
+    return ""
 
 
 def safety_disclaimer_markdown(disclaimer: str) -> str:

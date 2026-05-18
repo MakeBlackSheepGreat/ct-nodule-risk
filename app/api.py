@@ -148,20 +148,20 @@ def create_app(config: str = DEFAULT_CONFIG) -> FastAPI:
     @app.post("/api/analyze/dicom")
     def analyze_dicom(files: Annotated[list[UploadFile], File(...)]) -> dict[str, Any]:
         if not files:
-            raise HTTPException(status_code=400, detail="No DICOM files uploaded")
+            raise HTTPException(status_code=400, detail="没有收到 DICOM 文件，请先选择文件或文件夹。")
         service = _service()
         try:
             source = _save_upload_files(files)
             result = service.diagnose_dicom_series(source)
         except Exception as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
+            raise HTTPException(status_code=400, detail="DICOM 序列分析失败，请确认上传的是同一套可读取的 CT DICOM 文件。") from exc
         return _result_payload(result)
 
     @app.get("/api/report")
     def download_report(path: str) -> FileResponse:
         report_path = _safe_report_path(path)
         if report_path is None:
-            raise HTTPException(status_code=404, detail="Report not found")
+            raise HTTPException(status_code=404, detail="报告文件不存在或路径无效。")
         return FileResponse(report_path, media_type="application/json", filename=report_path.name)
 
     frontend_dist = Path("frontend/dist")

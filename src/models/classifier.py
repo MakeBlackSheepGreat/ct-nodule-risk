@@ -7,6 +7,7 @@ import numpy as np
 from PIL import Image
 
 from src.metrics.calibration import apply_calibration
+from src.models.fusion import fuse_member_scores
 
 
 class DeterministicFixtureClassifier:
@@ -142,14 +143,17 @@ class TimmRoiEnsembleClassifier:
         device_policy: str = "auto",
         tta_views: list[dict[str, Any]] | None = None,
         member_weights: list[float] | None = None,
+        fusion: dict[str, Any] | None = None,
     ):
         if not members:
             raise ValueError("At least one model member is required for an ensemble.")
         self.tta_views = tta_views or [{"name": "identity", "crop_pct": 1.0}]
-        if member_weights is None:
+        fusion_weights = (fusion or {}).get("member_weights")
+        weight_source = member_weights if member_weights is not None else fusion_weights
+        if weight_source is None:
             weights = np.ones(len(members), dtype=np.float64)
         else:
-            weights = np.asarray(member_weights, dtype=np.float64)
+            weights = np.asarray(weight_source, dtype=np.float64)
             if weights.shape[0] != len(members):
                 raise ValueError("member_weights must match the number of ensemble members.")
             if np.any(weights < 0.0):
@@ -157,6 +161,7 @@ class TimmRoiEnsembleClassifier:
             if float(weights.sum()) <= 0.0:
                 raise ValueError("member_weights must sum to a positive value.")
         self.member_weights = weights / weights.sum()
+        self.fusion = fusion or {"method": "probability_average"}
         self.members = [
             TimmRoiClassifier(
                 checkpoint_path=member["checkpoint_path"],
@@ -170,7 +175,7 @@ class TimmRoiEnsembleClassifier:
 
     def predict_proba(self, input_path: str | Path, metadata: dict[str, Any] | None = None) -> float:
         scores = [member.predict_proba(input_path, metadata, self.tta_views) for member in self.members]
-        return float(np.average(np.asarray(scores, dtype=np.float64), weights=self.member_weights))
+        return float(fuse_member_scores(scores, self.fusion, self.member_weights.tolist()))
 
     def center_slice(self, input_path: str | Path) -> np.ndarray:
         return self.members[0].center_slice(input_path)
@@ -226,6 +231,7 @@ def load_classifier(config: dict[str, Any]):
                 device_policy=str(runtime.get("device_policy", "auto")),
                 tta_views=runtime.get("tta_views"),
                 member_weights=runtime.get("member_weights"),
+                fusion=runtime.get("fusion"),
             ),
             runtime,
         )

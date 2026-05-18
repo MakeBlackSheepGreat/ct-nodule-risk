@@ -1,6 +1,11 @@
 from __future__ import annotations
 
-from scripts.run_segmask_mainline_optimization import _find_variant, _gate, _rows, _runtime_from_best
+from scripts.run_segmask_mainline_optimization import (
+    _find_variant,
+    _gate,
+    _rows,
+    _runtime_from_best,
+)
 from src.utils.config import load_yaml
 
 

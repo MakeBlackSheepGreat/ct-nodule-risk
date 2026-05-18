@@ -1,0 +1,67 @@
+experiment:
+  name: branch_fusion_search
+  output_dir: artifacts/reports/branch_fusion_search
+  summary_json: artifacts/reports/branch_fusion_search/summary.json
+  summary_md: artifacts/reports/branch_fusion_search/summary.md
+  summary_csv: artifacts/reports/branch_fusion_search/summary.csv
+  boundary: >
+    Search branch-level fusion candidates using only internal aligned OOF-style
+    predictions for fitting and selection. LDNb labeled ROI remains frozen
+    external validation only.
+
+defaults:
+  batch_size: 16
+  device_policy: auto
+  tta_views:
+    - {name: identity, crop_pct: 0.90}
+    - {name: hflip, crop_pct: 0.90}
+    - {name: identity, crop_pct: 0.95}
+    - {name: hflip, crop_pct: 0.95}
+    - {name: identity, crop_pct: 1.00}
+    - {name: hflip, crop_pct: 1.00}
+  external_sensitivity_drop_tolerance: 0.03
+
+gate:
+  internal_auc_tolerance: 0.10
+  external_sensitivity_drop_tolerance: 0.03
+
+branches:
+  - id: convnext_small_5ch_base
+    display_name: ConvNeXt-Small 5ch baseline
+    dataset:
+      internal_csv: data/processed/metadata/lidc_roi_dataset.csv
+      external_csv: data/processed/metadata/lndb_labeled_roi_preprocessed.csv
+    members:
+      - {id: convnext_small_5ch_fold0, fold: 0, timm_name: convnext_small.fb_in1k, checkpoint_path: artifacts/checkpoints/roi-convnext-small_20260513T152201Z_fold0.pt, channels: 5}
+      - {id: convnext_small_5ch_fold1, fold: 1, timm_name: convnext_small.fb_in1k, checkpoint_path: artifacts/checkpoints/roi-convnext-small_20260514T114057Z_fold1.pt, channels: 5}
+      - {id: convnext_small_5ch_fold2, fold: 2, timm_name: convnext_small.fb_in1k, checkpoint_path: artifacts/checkpoints/roi-convnext-small_20260514T114659Z_fold2.pt, channels: 5}
+      - {id: convnext_small_5ch_fold3, fold: 3, timm_name: convnext_small.fb_in1k, checkpoint_path: artifacts/checkpoints/roi-convnext-small_20260514T115309Z_fold3.pt, channels: 5}
+      - {id: convnext_small_5ch_fold4, fold: 4, timm_name: convnext_small.fb_in1k, checkpoint_path: artifacts/checkpoints/roi-convnext-small_20260514T115919Z_fold4.pt, channels: 5}
+
+  - id: convnext_small_5ch_sched_warmup
+    display_name: ConvNeXt-Small 5ch warmup cosine
+    dataset:
+      internal_csv: data/processed/metadata/lidc_roi_dataset.csv
+      external_csv: data/processed/metadata/lndb_labeled_roi_preprocessed.csv
+    members:
+      - {id: convnext_small_5ch_sched_fold0, fold: 0, timm_name: convnext_small.fb_in1k, checkpoint_path: artifacts/checkpoints/roi-convnext-small_20260514T214640Z_fold0.pt, channels: 5}
+      - {id: convnext_small_5ch_sched_fold1, fold: 1, timm_name: convnext_small.fb_in1k, checkpoint_path: artifacts/checkpoints/roi-convnext-small_20260514T215944Z_fold1.pt, channels: 5}
+      - {id: convnext_small_5ch_sched_fold2, fold: 2, timm_name: convnext_small.fb_in1k, checkpoint_path: artifacts/checkpoints/roi-convnext-small_20260514T220917Z_fold2.pt, channels: 5}
+      - {id: convnext_small_5ch_sched_fold3, fold: 3, timm_name: convnext_small.fb_in1k, checkpoint_path: artifacts/checkpoints/roi-convnext-small_20260514T221745Z_fold3.pt, channels: 5}
+      - {id: convnext_small_5ch_sched_fold4, fold: 4, timm_name: convnext_small.fb_in1k, checkpoint_path: artifacts/checkpoints/roi-convnext-small_20260514T222355Z_fold4.pt, channels: 5}
+
+  - id: current_6ch_mainline
+    display_name: Current 6ch mainline blend
+    dataset:
+      internal_csv: data/processed/metadata/lidc_roi_2p5d_segmask_dataset.csv
+      external_csv: data/processed/metadata/lndb_labeled_roi_segmask_preprocessed.csv
+    members:
+      - {id: convnext_small_segmask_fold0, fold: 0, timm_name: convnext_small.fb_in1k, checkpoint_path: artifacts/checkpoints/roi-convnext-small-segmask_20260515T154203Z_fold0.pt, channels: 6}
+      - {id: convnext_small_segmask_mixup_fold0, fold: 0, timm_name: convnext_small.fb_in1k, checkpoint_path: artifacts/checkpoints/roi-convnext-small-segmask_20260516T161954Z_fold0.pt, channels: 6}
+    member_weights: [0.5, 0.5]
+
+search:
+  weight_grid: [0.2, 0.35, 0.5, 0.65, 0.8]
+  stacking_l2_c: 1.0
+  random_state: 42
+  methods: [probability_average, logit_average, logit_stack]

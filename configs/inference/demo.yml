@@ -21,6 +21,16 @@ runtime:
     not full CT nodule detection.
   classification_mask_channel_enabled: true
   classification_mask_channel_source: roi_2p5d_unet_segmenter_binary_mask
+  mask_channel_postprocess:
+    enabled: false
+    threshold: 0.5
+    min_area_px: 32
+    max_area_px: 1800
+    min_lcc_ratio: 0.9
+    invalid_policy: keep
+    largest_component_only: false
+  fusion:
+    method: probability_average
   classification_note: 'Project mainline demo model: ConvNeXt-Small classifier using
     five CT slices plus one ROI U-Net mask channel. Backbone initialization comes
     from timm convnext_small.fb_in1k pretrained weights; runtime loads only local

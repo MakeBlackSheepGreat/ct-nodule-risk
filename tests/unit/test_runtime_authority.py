@@ -26,21 +26,21 @@ def test_demo_ui_has_no_fake_form_controls():
     assert "mode-tabs" not in combined
 
 
-def test_batch_mode_is_marked_disabled_not_clickable():
+def test_batch_mode_controls_are_removed():
     source = Path("frontend/src/main.tsx").read_text(encoding="utf-8")
 
-    assert "批量分析（未启用）" in source
-    assert "modeStatus" in source
-    assert "aria-disabled=\"true\"" in source
+    assert "批量分析（未启用）" not in source
+    assert "modeStatus" not in source
+    assert "aria-disabled=\"true\"" not in source
 
 
-def test_unimplemented_viewer_tools_are_disabled_or_removed():
+def test_unimplemented_viewer_tools_are_removed():
     source = Path("frontend/src/main.tsx").read_text(encoding="utf-8")
 
     assert "tool-row" not in source
     assert "layer-switch-row" not in source
-    assert "专业阅片工具未启用" in source
-    assert "aria-disabled=\"true\"" in source
+    assert "专业阅片工具未启用" not in source
+    assert "aria-disabled=\"true\"" not in source
 
 
 def test_low_risk_copy_does_not_claim_high_malignancy():

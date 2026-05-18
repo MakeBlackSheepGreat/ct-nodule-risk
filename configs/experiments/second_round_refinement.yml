@@ -1,0 +1,126 @@
+experiment:
+  name: second_round_refinement
+  runtime_config: configs/inference/demo.yml
+  base_train_config: configs/train/roi_2p5d_convnext_small_segmask.yml
+  output_dir: artifacts/reports/second_round_refinement
+  summary_json: artifacts/reports/second_round_refinement/summary.json
+  summary_md: artifacts/reports/second_round_refinement/summary.md
+  summary_csv: artifacts/reports/second_round_refinement/summary.csv
+  boundary: >
+    Second-round refinement for the current 6-channel demo mainline. Historical
+    single-factor routes are re-reviewed first, then only three promising
+    routes are rerun: full 5-fold mixup or blend, predicted-mask shadow-set
+    retraining, and same-recipe multi-seed soup. LIDC remains the only source
+    for internal screening, while LDNb labeled ROI remains frozen external
+    validation only.
+
+data:
+  lidc_roi_dataset_csv: data/processed/metadata/lidc_roi_2p5d_segmask_dataset.csv
+  lidc_base_dataset_csv: data/processed/metadata/lidc_roi_2p5d_from_3d_dataset.csv
+  lndb_labeled_roi_metadata_csv: data/processed/metadata/lndb_labeled_roi_segmask_preprocessed.csv
+  folds: [0, 1, 2, 3, 4]
+
+runtime_defaults:
+  timm_name: convnext_small.fb_in1k
+  channels: 6
+  batch_size: 16
+  device_policy: auto
+  threshold: 0.3
+  tta_views:
+    - {name: identity, crop_pct: 0.90}
+    - {name: hflip, crop_pct: 0.90}
+    - {name: identity, crop_pct: 0.95}
+    - {name: hflip, crop_pct: 0.95}
+    - {name: identity, crop_pct: 1.00}
+    - {name: hflip, crop_pct: 1.00}
+
+gate:
+  internal_auc_tolerance: 0.10
+  external_sensitivity_drop_tolerance: 0.03
+
+old_candidates:
+  report_paths:
+    - artifacts/reports/segmask_mainline_optimization/operating_point_summary.json
+    - artifacts/reports/segmask_mainline_optimization/training_ablation_summary.json
+    - artifacts/reports/segmask_mainline_optimization/candidate_operating_point_summary.json
+    - artifacts/reports/segmask_mainline_optimization/candidate_blend_summary.json
+    - artifacts/reports/mainline_four_point_optimization/summary.json
+
+mixup_5fold:
+  threshold_mode: fixed
+  threshold: 0.3
+  fit_platt: true
+  train_if_missing: true
+  skip_existing: true
+  variants:
+    - id: base_recipe_5fold
+      display_name: base recipe 5-fold
+      changed_factor: full_5fold_base_recipe
+      training:
+        epochs: 12
+        batch_size: 4
+        learning_rate: 0.00005
+        amp: true
+    - id: mixup_recipe_5fold
+      display_name: mixup recipe 5-fold
+      changed_factor: full_5fold_mixup_recipe
+      training:
+        epochs: 12
+        batch_size: 4
+        learning_rate: 0.00005
+        mixup_alpha: 0.2
+        amp: true
+  blend:
+    enabled: true
+    id: mixup_blend_5fold
+    display_name: mixup blend 5-fold
+    changed_factor: full_5fold_mixup_blend
+    branch_weights:
+      base_recipe_5fold: 0.5
+      mixup_recipe_5fold: 0.5
+
+shadow_5fold:
+  threshold_mode: fixed
+  threshold: 0.3
+  fit_platt: true
+  train_if_missing: true
+  skip_existing: true
+  shadow_dataset_dir: data/processed/roi_2p5d_segmask_shadow_npz
+  shadow_dataset_csv: data/processed/metadata/lidc_roi_2p5d_segmask_shadow_dataset.csv
+  shadow_build_report: artifacts/reports/second_round_refinement/shadow_dataset_build.json
+  segmenter_checkpoint: artifacts/checkpoints/roi-2p5d-unet-segmenter_fold0_best.pt
+  segmenter_input_channels: 5
+  segmenter_base_channels: 24
+  segmenter_image_size: 128
+  segmenter_threshold: 0.5
+  variant:
+    id: predicted_mask_shadow_5fold
+    display_name: predicted-mask shadow set 5-fold
+    changed_factor: predicted_mask_shadow_set
+    training:
+      epochs: 12
+      batch_size: 4
+      learning_rate: 0.00005
+      mixup_alpha: 0.2
+      amp: true
+
+seed_soup:
+  threshold_mode: fixed
+  threshold: 0.3
+  fit_platt: true
+  train_if_missing: true
+  skip_existing: true
+  seeds: [42, 1337, 2026]
+  folds: [0, 1, 2, 3, 4]
+  min_members_per_fold: 2
+  soup_checkpoint_dir: artifacts/checkpoints/second_round_seed_soup
+  variant:
+    id: same_recipe_seed
+    display_name: same-recipe multi-seed
+    changed_factor: same_recipe_multi_seed_soup
+    training:
+      epochs: 12
+      batch_size: 4
+      learning_rate: 0.00005
+      mixup_alpha: 0.2
+      amp: true

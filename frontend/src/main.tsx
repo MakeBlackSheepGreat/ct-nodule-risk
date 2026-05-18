@@ -23,6 +23,19 @@ const STATUS_LABELS: Record<string, string> = {
   failed: "运行失败"
 };
 
+const WARNING_LABELS: Record<string, string> = {
+  metadata_missing: "缺少 CT 层厚、像素间距或窗宽窗位等元数据，直径和体积等定量结论已关闭。",
+  unsupported_format: "当前输入格式不受支持。",
+  not_roi_input: "完整 CT 需要先完成候选定位或 ROI 裁剪，不能直接作为单个结节输入做风险分级。",
+  quality_blocked: "输入质量不足，已阻断无条件风险输出。",
+  checkpoint_missing: "模型权重缺失，当前结果只能使用配置中的回退策略。",
+  visual_evidence_unavailable: "可解释性叠加图或热力图未能生成，风险概率输出本身不受影响。",
+  heuristic_candidate_detection: "DICOM 序列候选定位使用肺野内启发式筛选规则，候选位置需要结合原始影像复核。",
+  dicom_candidate_fallback: "未找到高置信连通域候选，系统已使用中心裁剪作为回退候选进行分析。",
+  no_dicom_files: "没有读取到可用于序列分析的 DICOM 切片。",
+  no_file: "请先选择 DICOM 文件或文件夹。"
+};
+
 const emptyPayload: AnalysisPayload = {
   result: {
     status: "invalid_input",
@@ -47,11 +60,12 @@ function formatDuration(ms?: number | null): string {
 }
 
 function analysisStage(elapsedMs: number): string {
-  if (elapsedMs < 1200) return "上传与校验 DICOM";
-  if (elapsedMs < 3500) return "解析序列与 CT 预处理";
-  if (elapsedMs < 8000) return "候选定位与 ROI 生成";
-  if (elapsedMs < 15000) return "ConvNeXt-Small 风险分类";
-  return "生成可解释性证据与报告";
+  if (elapsedMs < 1200) return "正在上传并校验 DICOM 文件";
+  if (elapsedMs < 3500) return "正在读取序列并转换 CT 灰度";
+  if (elapsedMs < 8000) return "正在筛选候选并裁剪 ROI";
+  if (elapsedMs < 15000) return "正在进行候选风险分类";
+  if (elapsedMs < 30000) return "正在生成候选预览、分割图和热力图";
+  return "后端仍在处理，等待分析结果返回";
 }
 
 function estimatedProgress(elapsedMs: number): number {
@@ -65,9 +79,54 @@ function estimatedProgress(elapsedMs: number): number {
 function warningLabel(item: { code?: string; message?: string; blocking?: boolean }): string {
   const code = item.code?.trim();
   const message = item.message?.trim();
+  if (code && WARNING_LABELS[code]) return WARNING_LABELS[code];
+  if (message && WARNING_LABELS[message]) return WARNING_LABELS[message];
   if (message) return message;
-  if (code) return code;
+  if (code) return WARNING_LABELS[code] ?? code;
   return "告警";
+}
+
+function warningTag(item: { blocking?: boolean }): string {
+  return item.blocking ? "阻断" : "提示";
+}
+
+function hasNoFileWarning(result: AnalysisResult): boolean {
+  return Boolean((result.warnings ?? []).some((item) => item.code === "no_file"));
+}
+
+function overallStatusLabel(result: AnalysisResult): string {
+  if (hasNoFileWarning(result)) return "等待输入";
+  const status = result.status ?? "";
+  return STATUS_LABELS[status] ?? status ?? "等待输入";
+}
+
+function dicomInputStatus(result: AnalysisResult): string {
+  if (hasNoFileWarning(result)) return "等待";
+  if (result.status === "completed") return "已处理";
+  if (result.status === "failed") return "处理失败";
+  if (result.status === "quality_blocked") return "未通过质量检查";
+  if (result.status === "invalid_input") return "输入无效";
+  if (result.status) return "已读取";
+  return "等待";
+}
+
+function modelInferenceStatus(result: AnalysisResult): string {
+  if (hasNoFileWarning(result)) return "等待";
+  if (result.status === "completed") return "已完成";
+  if (result.status === "classification_unavailable") return "模型不可用";
+  if (result.status === "failed") return "运行失败";
+  if (result.status === "invalid_input" || result.status === "quality_blocked") return "未执行";
+  return "等待";
+}
+
+function candidateMethodLabel(value?: unknown): string {
+  const method = String(value ?? "").trim();
+  if (!method) return "暂无";
+  const labels: Record<string, string> = {
+    lung_aware_connected_component_v1: "肺野启发式连通域筛选",
+    heuristic_candidate_count_and_bbox: "启发式候选计数与边界框"
+  };
+  return labels[method] ?? "其他候选定位流程";
 }
 
 function riskClass(category?: string): string {
@@ -199,7 +258,7 @@ function Header() {
     <header className="topbar">
       <div className="titleBlock">
         <h1>基于胸部 CT 的肺结节智能分类与可解释性风险分级系统</h1>
-        <p>6 通道 2.5D ROI 分类 / ConvNeXt-Small fold0 / ROI U-Net mask 融合 / Grad-CAM 证据</p>
+        <p>6 通道 2.5D ROI 分类 / ConvNeXt-Small / ROI U-Net 掩膜融合 / Grad-CAM 证据</p>
       </div>
       <div className="topDisclaimer">
         <b>说明</b>
@@ -251,6 +310,7 @@ function ImportPanel({
         : analysisStatus === "failed"
           ? "分析失败"
           : "等待上传";
+  const progressPercentLabel = analysisStatus === "running" ? `约 ${progressValue}%` : progressValue ? `${progressValue}%` : "--";
   const elapsedLabel = analysisStatus === "running" ? formatDuration(elapsedMs) : formatDuration(lastAnalysisMs);
   return (
     <section className="panel inputPanel">
@@ -261,8 +321,8 @@ function ImportPanel({
       </div>
       <div className="uploadBox">
         <strong>上传 DICOM 文件或文件夹</strong>
-        <span>单文件和文件夹都会进入后端 DICOM 序列解析</span>
-        <small>前端只传输文件，候选定位与风险分级由 Python API 执行</small>
+        <span>单个 DICOM：仅基于该切片尝试候选定位，不能代表完整 CT 序列。</span>
+        <small>DICOM 文件夹：按完整 CT 序列解析，自动筛选候选并输出候选级风险概率。</small>
       </div>
       <div className="uploadActions">
         <button type="button" onClick={() => singleRef.current?.click()} disabled={busy}>
@@ -315,7 +375,7 @@ function ImportPanel({
         </div>
         <div className="progressMeta">
           <span>{progressLabel}</span>
-          <em>{progressValue ? `${progressValue}%` : "--"}</em>
+          <em>{progressPercentLabel}</em>
         </div>
       </div>
       {error ? (
@@ -417,12 +477,11 @@ function CandidateEvidencePanel({
         <div className="bottomCard analysisStateCard">
           <h3>推理与分析状态</h3>
           <ul className="logList">
-            <li>状态：{STATUS_LABELS[result.status ?? ""] ?? result.status ?? "等待输入"}</li>
-            <li>DICOM 输入：{result.status ? "已处理" : "等待"}</li>
+            <li>状态：{overallStatusLabel(result)}</li>
+            <li>DICOM 输入：{dicomInputStatus(result)}</li>
             <li>候选定位：{result.candidate_count ? `${result.candidate_count} 个候选` : "暂无"}</li>
-            <li>模型推理：{STATUS_LABELS[result.status ?? ""] ?? "等待"}</li>
+            <li>模型推理：{modelInferenceStatus(result)}</li>
             <li>最高风险候选：{candidateReadableName(result, highestCandidate) || "暂无"}</li>
-            <li>当前选中候选：{candidateReadableName(result, selectedCandidate) || "暂无"}</li>
             <li>报告：{payload.report_available ? "可导出" : "暂无"}</li>
             <li>耗时：{result.timing_ms?.total ? `${(result.timing_ms.total / 1000).toFixed(2)} s` : "--"}</li>
           </ul>
@@ -433,7 +492,7 @@ function CandidateEvidencePanel({
             <ul className="warningList">
               {warnings.map((item, index) => (
                 <li key={`${item.code ?? "warning"}-${index}`} className={item.blocking ? "blocking" : ""}>
-                  <span>{item.code ?? "warning"}</span>
+                  <span>{warningTag(item)}</span>
                   <b>{warningLabel(item)}</b>
                 </li>
               ))}
@@ -467,7 +526,7 @@ function CandidateEvidenceSidebar({
   const localizationConfidence = selectedCandidate.candidate_confidence ?? null;
   const factors = [
     {
-      label: "当前候选恶性概率",
+      label: "恶性概率",
       value: selectedProbability,
       display: pct(selectedProbability)
     },
@@ -478,8 +537,8 @@ function CandidateEvidenceSidebar({
     }
   ];
   const evidenceStates = [
-    { label: "ROI mask", value: visuals.mask ? "已生成" : "未生成", state: visuals.mask ? "ok" : "muted" },
-    { label: "Grad-CAM", value: visuals.heatmap ? "已生成" : "未生成", state: visuals.heatmap ? "ok" : "muted" },
+    { label: "ROI 掩膜", value: visuals.mask ? "已生成" : "未生成", state: visuals.mask ? "ok" : "muted" },
+    { label: "热力图", value: visuals.heatmap ? "已生成" : "未生成", state: visuals.heatmap ? "ok" : "muted" },
     {
       label: "候选数量",
       value: result.candidate_count == null ? "暂无" : `${result.candidate_count} 个`,
@@ -493,9 +552,12 @@ function CandidateEvidenceSidebar({
           <b>当前候选证据状态</b>
           <small>仅供复核</small>
         </div>
-        <span>{candidateReadableName(result, selectedCandidate) || "暂无"}</span>
       </div>
       <div className="viewerEvidenceBody">
+        <div className="selectedEvidenceName">
+          <span>当前候选</span>
+          <b>{candidateReadableName(result, selectedCandidate) || "暂无"}</b>
+        </div>
         {factors.map((factor) => (
           <div className={`factorRow ${factor.value == null ? "isMissing" : ""}`} key={factor.label}>
             <span>{factor.label}</span>
@@ -514,7 +576,7 @@ function CandidateEvidenceSidebar({
           ))}
         </div>
         <div className="inlineProbability">
-          <strong>当前候选概率分布</strong>
+          <strong>概率分布</strong>
           <div className="probabilityRows">
             <p><span>恶性</span><b>{pct(selectedProbability)}</b></p>
             <p><span>良性</span><b>{pct(selectedProbability == null ? null : 1 - selectedProbability)}</b></p>
@@ -542,7 +604,7 @@ function CandidateNavigator({
     <div className="candidateRail">
       <div className="candidateRailHead">
         <b>候选定位</b>
-        <span>{candidates.length ? `Top ${topCandidates.length}` : "暂无"}</span>
+        <span>{candidates.length ? `显示 ${topCandidates.length}/${candidates.length}` : "暂无"}</span>
       </div>
       {candidates.length ? (
         <>
@@ -624,7 +686,6 @@ function ViewerPanel({
         </div>
         <div className="viewerStatus">
           <span>候选证据预览</span>
-          <span>窗宽 1500 / 窗位 -600</span>
         </div>
       </div>
       <div className={`viewerGrid ${hasCandidates ? "hasSidebar" : "noCandidates"}`}>
@@ -659,8 +720,8 @@ function ViewerPanel({
       </div>
       {result.series_summary ? (
         <div className="seriesLine">
-          候选 {result.candidate_count ?? "暂无"} · 候选方法{" "}
-          {String(result.series_summary?.candidate_method ?? "暂无")}
+          候选 {result.candidate_count ?? "暂无"} · 定位方法{" "}
+          {candidateMethodLabel(result.series_summary?.candidate_method)}
         </div>
       ) : null}
     </section>

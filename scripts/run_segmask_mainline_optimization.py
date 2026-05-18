@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -61,6 +62,41 @@ def _metric(report: dict[str, Any], block: str, metric: str) -> float | None:
     return None if value is None else float(value)
 
 
+def _safe_name(value: str) -> str:
+    return "".join(ch if ch.isalnum() or ch in {"-", "_", "."} else "_" for ch in value)
+
+
+def _rows_fingerprint(rows: list[dict[str, Any]], members: list[dict[str, Any]]) -> str:
+    h = hashlib.sha256()
+    h.update(json.dumps(members, sort_keys=True, ensure_ascii=False).encode("utf-8"))
+    for row in rows:
+        h.update(str(row.get("sample_id") or row.get("nodule_id") or row.get("input_path")).encode("utf-8"))
+        h.update(str(row.get("input_path", "")).encode("utf-8"))
+    return h.hexdigest()[:16]
+
+
+def _predict_member_cached(
+    *,
+    member: dict[str, Any],
+    rows: list[dict[str, Any]],
+    views: list[dict[str, Any]],
+    batch_size: int,
+    device: str,
+    cache_dir: Path,
+    dataset_id: str,
+) -> list[float]:
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    fingerprint = _rows_fingerprint(rows, [member])
+    cache_path = cache_dir / f"{_safe_name(dataset_id)}__{_safe_name(str(member.get('id') or Path(member['checkpoint_path']).stem))}__{fingerprint}.npy"
+    if cache_path.exists():
+        values = np.load(cache_path).astype(np.float64).tolist()
+        if len(values) == len(rows):
+            return [float(item) for item in values]
+    scores = _predict_member(member, rows, views, batch_size, device)
+    np.save(cache_path, np.asarray(scores, dtype=np.float32))
+    return [float(item) for item in scores]
+
+
 def _cal_metric(report: dict[str, Any], block: str, metric: str) -> float | None:
     value = report.get(block, {}).get(metric)
     return None if value is None else float(value)
@@ -104,6 +140,7 @@ def _evaluate_members(
     views = defaults.get("tta_views") or [{"name": "identity", "crop_pct": 1.0}]
     batch_size = int(defaults.get("batch_size", 16))
     folds = [str(item) for item in data_cfg.get("folds", [0, 1, 2, 3, 4])]
+    cache_dir = Path("artifacts/reports/segmask_mainline_prediction_cache") / _safe_name(name)
 
     internal_rows: list[dict[str, Any]] = []
     internal_scores: list[float] = []
@@ -114,7 +151,18 @@ def _evaluate_members(
         if not fold_members:
             fold_reports.append({"fold": fold, "status": "blocked_missing_checkpoint", "sample_count": len(rows)})
             continue
-        member_scores = [_predict_member(member, rows, views, batch_size, device) for member in fold_members]
+        member_scores = [
+            _predict_member_cached(
+                member=member,
+                rows=rows,
+                views=views,
+                batch_size=batch_size,
+                device=device,
+                cache_dir=cache_dir,
+                dataset_id=f"{name}_lidc_fold{fold}",
+            )
+            for member in fold_members
+        ]
         scores = np.mean(np.asarray(member_scores, dtype=np.float32), axis=0).tolist()
         scores = apply_calibration(scores, calibration)
         internal_rows.extend(rows)
@@ -133,7 +181,18 @@ def _evaluate_members(
     external_scores: list[float] = []
     external_members = [member for member in members if Path(member.get("checkpoint_path", "")).exists()]
     if external_rows and external_members:
-        external_scores_by_member = [_predict_member(member, external_rows, views, batch_size, device) for member in external_members]
+        external_scores_by_member = [
+            _predict_member_cached(
+                member=member,
+                rows=external_rows,
+                views=views,
+                batch_size=batch_size,
+                device=device,
+                cache_dir=cache_dir,
+                dataset_id=f"{name}_lndb",
+            )
+            for member in external_members
+        ]
         external_scores = np.mean(np.asarray(external_scores_by_member, dtype=np.float32), axis=0).tolist()
         external_scores = apply_calibration(external_scores, calibration)
 
@@ -161,6 +220,9 @@ def _collect_internal_predictions(members: list[dict[str, Any]], data_cfg: dict[
     device = "cuda" if device_policy == "auto" and torch.cuda.is_available() else "cpu"
     if device_policy in {"cpu", "cuda"}:
         device = device_policy
+    views = defaults.get("tta_views") or [{"name": "identity", "crop_pct": 1.0}]
+    batch_size = int(defaults.get("batch_size", 16))
+    cache_dir = Path("artifacts/reports/segmask_mainline_prediction_cache") / "collect_internal"
     rows_all: list[dict[str, Any]] = []
     scores_all: list[float] = []
     for fold in [str(item) for item in data_cfg.get("folds", [0, 1, 2, 3, 4])]:
@@ -169,7 +231,15 @@ def _collect_internal_predictions(members: list[dict[str, Any]], data_cfg: dict[
         if not fold_members:
             continue
         scores_by_member = [
-            _predict_member(member, rows, defaults.get("tta_views") or [{"name": "identity", "crop_pct": 1.0}], int(defaults.get("batch_size", 16)), device)
+            _predict_member_cached(
+                member=member,
+                rows=rows,
+                views=views,
+                batch_size=batch_size,
+                device=device,
+                cache_dir=cache_dir,
+                dataset_id=f"lidc_fold{fold}",
+            )
             for member in fold_members
         ]
         rows_all.extend(rows)
@@ -188,8 +258,19 @@ def _collect_external_predictions(members: list[dict[str, Any]], data_cfg: dict[
     usable_members = [member for member in members if Path(member.get("checkpoint_path", "")).exists()]
     if not rows or not usable_members:
         return rows, []
+    views = defaults.get("tta_views") or [{"name": "identity", "crop_pct": 1.0}]
+    batch_size = int(defaults.get("batch_size", 16))
+    cache_dir = Path("artifacts/reports/segmask_mainline_prediction_cache") / "collect_external"
     scores_by_member = [
-        _predict_member(member, rows, defaults.get("tta_views") or [{"name": "identity", "crop_pct": 1.0}], int(defaults.get("batch_size", 16)), device)
+        _predict_member_cached(
+            member=member,
+            rows=rows,
+            views=views,
+            batch_size=batch_size,
+            device=device,
+            cache_dir=cache_dir,
+            dataset_id="lndb",
+        )
         for member in usable_members
     ]
     return rows, np.mean(np.asarray(scores_by_member, dtype=np.float32), axis=0).tolist()
@@ -216,7 +297,19 @@ def _collect_weighted_predictions(
     member_weights = member_weights / member_weights.sum()
     views = defaults.get("tta_views") or [{"name": "identity", "crop_pct": 1.0}]
     batch_size = int(defaults.get("batch_size", 16))
-    scores_by_member = [_predict_member(member, rows, views, batch_size, device) for member in usable_members]
+    cache_dir = Path("artifacts/reports/segmask_mainline_prediction_cache") / "collect_weighted"
+    scores_by_member = [
+        _predict_member_cached(
+            member=member,
+            rows=rows,
+            views=views,
+            batch_size=batch_size,
+            device=device,
+            cache_dir=cache_dir,
+            dataset_id="weighted",
+        )
+        for member in usable_members
+    ]
     return np.average(np.asarray(scores_by_member, dtype=np.float32), axis=0, weights=member_weights).tolist()
 
 

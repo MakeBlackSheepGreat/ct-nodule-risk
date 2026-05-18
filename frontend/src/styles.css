@@ -552,6 +552,7 @@ button:disabled {
   grid-template-columns: minmax(188px, 230px) minmax(0, 1fr);
   gap: 12px;
   align-items: stretch;
+  min-width: 0;
 }
 
 .viewerGrid .viewerEvidenceCard {
@@ -559,7 +560,7 @@ button:disabled {
 }
 
 .viewerGrid.hasSidebar {
-  grid-template-columns: minmax(188px, 220px) minmax(0, 1fr) minmax(168px, 184px);
+  grid-template-columns: minmax(188px, 220px) minmax(0, 1fr) minmax(212px, 236px);
 }
 
 .viewerGrid.noCandidates {
@@ -577,7 +578,7 @@ button:disabled {
 
 .candidateRail {
   display: grid;
-  grid-template-rows: 36px 96px minmax(0, 1fr);
+  grid-template-rows: 36px auto minmax(0, 1fr);
   gap: 10px;
   height: 100%;
   min-height: clamp(330px, 48vh, 560px);
@@ -607,20 +608,23 @@ button:disabled {
 
 .zAxis {
   display: grid;
-  grid-template-columns: 26px minmax(0, 1fr) 34px;
-  gap: 8px;
-  align-items: center;
+  grid-template-rows: auto minmax(96px, 1fr) auto;
+  gap: 5px;
+  align-items: stretch;
+  justify-items: center;
   color: #b7c8ef;
   font-size: 11px;
   font-weight: 900;
+  text-align: center;
 }
 
 .zAxis > div {
   position: relative;
-  height: 72px;
+  width: 88px;
+  height: 112px;
   border-radius: 999px;
   background:
-    linear-gradient(180deg, transparent 0 48%, rgba(255,255,255,.22) 49% 51%, transparent 52%),
+    linear-gradient(90deg, transparent 0 48%, rgba(255,255,255,.22) 49% 51%, transparent 52%),
     linear-gradient(180deg, #1f2937, #334155);
 }
 
@@ -654,10 +658,10 @@ button:disabled {
 
 .candidateItem {
   display: grid;
-  grid-template-columns: 24px minmax(0, 1fr) minmax(44px, auto);
+  grid-template-columns: 26px minmax(0, 1fr) minmax(44px, auto);
   gap: 8px;
-  align-items: center;
-  min-height: 56px;
+  align-items: start;
+  min-height: 64px;
   padding: 7px 8px;
   border-color: #1f2937;
   color: #dce8ff;
@@ -674,8 +678,8 @@ button:disabled {
 .candidateRank {
   display: grid;
   place-items: center;
-  width: 24px;
-  height: 24px;
+  width: 26px;
+  height: 26px;
   border-radius: 6px;
   color: #fff;
   background: #2f6bff;
@@ -691,9 +695,11 @@ button:disabled {
 
 .candidateInfo b,
 .candidateInfo small {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
 }
 
 .candidateInfo b {
@@ -706,10 +712,12 @@ button:disabled {
 }
 
 .candidateRisk {
+  align-self: center;
   justify-self: end;
   color: #fca5a5;
   font-size: 12px;
   font-weight: 950;
+  white-space: nowrap;
 }
 
 .candidateRisk.safe {
@@ -746,10 +754,8 @@ button:disabled {
 }
 
 .viewerEvidenceHead {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  display: grid;
+  gap: 2px;
   min-width: 0;
   min-height: 42px;
   padding: 8px 10px;
@@ -765,21 +771,30 @@ button:disabled {
 .viewerEvidenceHead b {
   color: #fff;
   font-size: 12px;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
 }
 
 .viewerEvidenceHead small,
-.viewerEvidenceHead span {
+.selectedEvidenceName span,
+.selectedEvidenceName b {
   color: #b7c8ef;
   font-size: 11px;
   font-weight: 800;
 }
 
-.viewerEvidenceHead span {
-  flex: 0 1 auto;
+.selectedEvidenceName {
+  display: grid;
+  gap: 2px;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  padding: 8px 10px 0;
+}
+
+.selectedEvidenceName b {
+  color: #fff;
+  font-size: 12px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
 }
 
 .viewerEvidenceBody {
@@ -787,7 +802,7 @@ button:disabled {
   align-content: start;
   gap: 9px;
   min-width: 0;
-  padding: 10px 8px;
+  padding: 8px 10px 10px;
   overflow: auto;
 }
 
@@ -816,6 +831,12 @@ button:disabled {
   margin-top: 0;
 }
 
+.viewerEvidenceCard .evidenceStatusRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+
 .viewerEvidenceCard .inlineProbability {
   border-top-color: rgba(255, 255, 255, 0.12);
 }
@@ -830,9 +851,9 @@ button:disabled {
 }
 
 .probabilityRows p {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: baseline;
-  justify-content: space-between;
   gap: 8px;
   min-width: 0;
   margin: 0;
@@ -854,6 +875,7 @@ button:disabled {
   color: #fff;
   font-weight: 900;
   text-align: right;
+  white-space: nowrap;
 }
 
 .ctImageStage {
@@ -1155,7 +1177,7 @@ button:disabled {
 
 @media (min-width: 1260px) {
   .viewerGrid.hasSidebar {
-    grid-template-columns: minmax(188px, 220px) minmax(0, 1fr) minmax(168px, 180px);
+    grid-template-columns: minmax(188px, 220px) minmax(0, 1fr) minmax(212px, 236px);
   }
 
   .viewerGrid.hasSidebar .viewerEvidenceCard {
@@ -1208,11 +1230,17 @@ button:disabled {
 
   .viewerGrid {
     grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+  }
+
+  .viewerGrid.hasSidebar {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .candidateRail {
     grid-template-rows: 36px auto;
-    grid-template-columns: 96px minmax(0, 1fr);
+    grid-template-columns: minmax(112px, 140px) minmax(0, 1fr);
+    align-self: start;
     height: auto;
     min-height: 0;
     padding: 0 10px 10px;
@@ -1223,11 +1251,16 @@ button:disabled {
   }
 
   .zAxis {
-    min-height: 168px;
+    min-height: 0;
+  }
+
+  .zAxis > div {
+    width: 78px;
+    height: 118px;
   }
 
   .candidateList {
-    max-height: 220px;
+    max-height: min(240px, 34vh);
   }
 
   .ctFrame {
@@ -1291,14 +1324,24 @@ button:disabled {
 
   .candidateRail {
     grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 36px auto;
   }
 
   .zAxis {
-    min-height: 0;
+    display: none;
   }
 
-  .zAxis > div {
-    height: 56px;
+  .candidateList {
+    max-height: min(210px, 30vh);
+  }
+
+  .candidateItem {
+    grid-template-columns: 26px minmax(0, 1fr);
+  }
+
+  .candidateRisk {
+    grid-column: 2;
+    justify-self: start;
   }
 
   .ctFrame {
@@ -1346,7 +1389,7 @@ button:disabled {
   }
 
   .viewerGrid.hasSidebar {
-    grid-template-columns: minmax(210px, 236px) minmax(0, 1fr) minmax(172px, 184px);
+    grid-template-columns: minmax(210px, 236px) minmax(0, 1fr) minmax(212px, 236px);
   }
 
   .viewerGrid.noCandidates {

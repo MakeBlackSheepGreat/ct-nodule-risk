@@ -28,6 +28,17 @@ def _candidate_name(candidate: dict[str, Any], fallback: str = "候选") -> str:
     return str(candidate.get("candidate_id") or fallback)
 
 
+def _candidate_method_label(method: Any) -> str:
+    text = str(method or "").strip()
+    if not text:
+        return "暂无"
+    labels = {
+        "lung_aware_connected_component_v1": "肺野启发式连通域筛选",
+        "heuristic_candidate_count_and_bbox": "启发式候选计数与边界框",
+    }
+    return labels.get(text, "其他候选定位流程")
+
+
 def lesion_view_payload(result: dict[str, Any]) -> dict[str, Any]:
     return {
         "lesion_evidence": result.get("lesion_evidence", {}),
@@ -73,9 +84,9 @@ def lesion_evidence_markdown(result: dict[str, Any] | None = None) -> str:
         spacing_text = ", ".join(f"{key}: {value}" for key, value in spacing.items()) or "暂无"
     else:
         spacing_text = str(spacing or "暂无")
-    method = series.get("candidate_method") or quant.get("method") or "暂无"
+    method = _candidate_method_label(series.get("candidate_method") or quant.get("method"))
     return f"""
 <div class="series-inline">
-  影像概览：尺寸 {escape(shape_text)} · 间距 {escape(spacing_text)} · 候选方法 {escape(str(method))}
+  影像概览：尺寸 {escape(shape_text)} · 间距 {escape(spacing_text)} · 定位方法 {escape(method)}
 </div>
 """

@@ -1,0 +1,81 @@
+experiment:
+  name: branch_fusion_search_mainline_plus_5ch
+  output_dir: artifacts/reports/branch_fusion_search_mainline_plus_5ch
+  summary_json: artifacts/reports/branch_fusion_search_mainline_plus_5ch/summary.json
+  summary_md: artifacts/reports/branch_fusion_search_mainline_plus_5ch/summary.md
+  summary_csv: artifacts/reports/branch_fusion_search_mainline_plus_5ch/summary.csv
+  boundary: >
+    Search complementary branch fusion candidates using internal aligned OOF-style
+    predictions for fitting and selection. The current 6-channel runtime branch
+    remains the baseline authority; LDNb labeled ROI is frozen external validation only.
+
+defaults:
+  batch_size: 16
+  device_policy: auto
+  threshold: 0.3
+  tta_views:
+    - {name: identity, crop_pct: 0.90}
+    - {name: hflip, crop_pct: 0.90}
+    - {name: identity, crop_pct: 0.95}
+    - {name: hflip, crop_pct: 0.95}
+    - {name: identity, crop_pct: 1.00}
+    - {name: hflip, crop_pct: 1.00}
+
+gate:
+  internal_auc_tolerance: 0.10
+  external_sensitivity_drop_tolerance: 0.03
+
+branches:
+  - id: current_6ch_mainline
+    display_name: Current 6ch mainline blend
+    include_in_search: false
+    dataset:
+      internal_csv: data/processed/metadata/lidc_roi_2p5d_segmask_dataset.csv
+      external_csv: data/processed/metadata/lndb_labeled_roi_segmask_preprocessed.csv
+    members:
+      - {id: convnext_small_segmask_fold0, fold: 0, timm_name: convnext_small.fb_in1k, checkpoint_path: artifacts/checkpoints/roi-convnext-small-segmask_20260515T154203Z_fold0.pt, channels: 6}
+      - {id: convnext_small_segmask_mixup_fold0, fold: 0, timm_name: convnext_small.fb_in1k, checkpoint_path: artifacts/checkpoints/roi-convnext-small-segmask_20260516T161954Z_fold0.pt, channels: 6}
+    member_weights: [0.5, 0.5]
+
+  - id: convnext_small_5ch_sched_longer_earlystop
+    display_name: ConvNeXt-Small 5ch longer early stop
+    dataset:
+      internal_csv: data/processed/metadata/lidc_roi_dataset.csv
+      external_csv: data/processed/metadata/lndb_labeled_roi_preprocessed.csv
+    members:
+      - {id: convnext_small_5ch_sched_longer_fold0, fold: 0, timm_name: convnext_small.fb_in1k, checkpoint_path: artifacts/checkpoints/roi-convnext-small_20260514T192557Z_fold0.pt, channels: 5}
+      - {id: convnext_small_5ch_sched_longer_fold1, fold: 1, timm_name: convnext_small.fb_in1k, checkpoint_path: artifacts/checkpoints/roi-convnext-small_20260514T193316Z_fold1.pt, channels: 5}
+      - {id: convnext_small_5ch_sched_longer_fold2, fold: 2, timm_name: convnext_small.fb_in1k, checkpoint_path: artifacts/checkpoints/roi-convnext-small_20260514T194352Z_fold2.pt, channels: 5}
+      - {id: convnext_small_5ch_sched_longer_fold3, fold: 3, timm_name: convnext_small.fb_in1k, checkpoint_path: artifacts/checkpoints/roi-convnext-small_20260514T195110Z_fold3.pt, channels: 5}
+      - {id: convnext_small_5ch_sched_longer_fold4, fold: 4, timm_name: convnext_small.fb_in1k, checkpoint_path: artifacts/checkpoints/roi-convnext-small_20260514T195825Z_fold4.pt, channels: 5}
+
+  - id: convnext_small_5ch_sched_combined
+    display_name: ConvNeXt-Small 5ch combined schedule
+    dataset:
+      internal_csv: data/processed/metadata/lidc_roi_dataset.csv
+      external_csv: data/processed/metadata/lndb_labeled_roi_preprocessed.csv
+    members:
+      - {id: convnext_small_5ch_sched_combined_fold0, fold: 0, timm_name: convnext_small.fb_in1k, checkpoint_path: artifacts/checkpoints/roi-convnext-small_20260514T214640Z_fold0.pt, channels: 5}
+      - {id: convnext_small_5ch_sched_combined_fold1, fold: 1, timm_name: convnext_small.fb_in1k, checkpoint_path: artifacts/checkpoints/roi-convnext-small_20260514T215944Z_fold1.pt, channels: 5}
+      - {id: convnext_small_5ch_sched_combined_fold2, fold: 2, timm_name: convnext_small.fb_in1k, checkpoint_path: artifacts/checkpoints/roi-convnext-small_20260514T220917Z_fold2.pt, channels: 5}
+      - {id: convnext_small_5ch_sched_combined_fold3, fold: 3, timm_name: convnext_small.fb_in1k, checkpoint_path: artifacts/checkpoints/roi-convnext-small_20260514T221745Z_fold3.pt, channels: 5}
+      - {id: convnext_small_5ch_sched_combined_fold4, fold: 4, timm_name: convnext_small.fb_in1k, checkpoint_path: artifacts/checkpoints/roi-convnext-small_20260514T222355Z_fold4.pt, channels: 5}
+
+  - id: convnext_small_5ch_aug_intensity
+    display_name: ConvNeXt-Small 5ch mild intensity
+    dataset:
+      internal_csv: data/processed/metadata/lidc_roi_dataset.csv
+      external_csv: data/processed/metadata/lndb_labeled_roi_preprocessed.csv
+    members:
+      - {id: convnext_small_5ch_aug_intensity_fold0, fold: 0, timm_name: convnext_small.fb_in1k, checkpoint_path: artifacts/checkpoints/roi-convnext-small_20260514T164803Z_fold0.pt, channels: 5}
+      - {id: convnext_small_5ch_aug_intensity_fold1, fold: 1, timm_name: convnext_small.fb_in1k, checkpoint_path: artifacts/checkpoints/roi-convnext-small_20260514T165430Z_fold1.pt, channels: 5}
+      - {id: convnext_small_5ch_aug_intensity_fold2, fold: 2, timm_name: convnext_small.fb_in1k, checkpoint_path: artifacts/checkpoints/roi-convnext-small_20260514T170045Z_fold2.pt, channels: 5}
+      - {id: convnext_small_5ch_aug_intensity_fold3, fold: 3, timm_name: convnext_small.fb_in1k, checkpoint_path: artifacts/checkpoints/roi-convnext-small_20260514T170710Z_fold3.pt, channels: 5}
+      - {id: convnext_small_5ch_aug_intensity_fold4, fold: 4, timm_name: convnext_small.fb_in1k, checkpoint_path: artifacts/checkpoints/roi-convnext-small_20260514T171326Z_fold4.pt, channels: 5}
+
+search:
+  baseline_branch_id: current_6ch_mainline
+  weight_grid: [0.15, 0.25, 0.35, 0.50, 0.65, 0.75, 0.85]
+  stacking_l2_c: 1.0
+  random_state: 42
+  methods: [probability_average, logit_average, logit_stack]
