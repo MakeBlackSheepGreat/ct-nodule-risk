@@ -16,6 +16,7 @@ if __package__ in {None, ""}:
 from src.explain.overlay import render_mask_overlay, save_overlay_image
 from src.models.roi_segmenter import create_roi_segmenter, extract_2p5d_slice_stack
 from src.reports.writers import write_json, write_markdown
+from src.utils.amp import make_gradscaler
 from src.utils.config import load_yaml
 from src.utils.paths import ensure_dir, safe_relative_path
 
@@ -233,7 +234,7 @@ def train_from_config(config_path: str | Path, *, epochs_override: int | None = 
     epochs = int(epochs_override or config["train"].get("epochs", 8))
     threshold = float(config["train"].get("threshold", 0.5))
     amp = bool(config["train"].get("amp", True)) and device == "cuda"
-    scaler = torch.amp.GradScaler("cuda", enabled=amp)
+    scaler = make_gradscaler("cuda", enabled=amp)
     output_dir = ensure_dir(config["output"].get("report_dir", "artifacts/reports/roi_segmenter"))
     checkpoint_dir = ensure_dir(config["output"].get("checkpoint_dir", "artifacts/checkpoints"))
     best_checkpoint = checkpoint_dir / str(config["output"].get("best_checkpoint_name", "roi-2p5d-unet-segmenter_fold0_best.pt"))

@@ -13,6 +13,7 @@ import numpy as np
 from src.metrics.classification import binary_metrics, pr_curve_points, roc_curve_points
 from src.models.roi_classifier_training import _split_rows
 from src.reports.writers import write_json, write_markdown
+from src.utils.amp import make_gradscaler
 from src.utils.paths import ensure_dir, safe_relative_path
 
 
@@ -607,7 +608,7 @@ def train_paper_route(spec: RouteSpec) -> dict[str, Any]:
         return 0.5 * (1.0 + math.cos(math.pi * min(1.0, max(0.0, progress))))
 
     scheduler = torch.optim.lr_scheduler.LambdaLR(optimizer, lr_lambda=lr_lambda)
-    scaler = torch.amp.GradScaler("cuda", enabled=spec.amp and device == "cuda")
+    scaler = make_gradscaler("cuda", enabled=spec.amp and device == "cuda")
     history: list[dict[str, Any]] = []
     best_score = -1.0
     best_epoch = 0

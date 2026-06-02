@@ -85,83 +85,127 @@ else
         FORCE_CPU=1
     else
         ok "检测到 CUDA $CUDA_VERSION"
+        # CUDA < 11.8 无法运行 PyTorch 2.4+，且旧 PyTorch 不支持 Python 3.11
+        # 自动 fallback 到 CPU 版
+        if [ "$CUDA_MAJOR" -lt 11 ] || { [ "$CUDA_MAJOR" -eq 11 ] && [ "$CUDA_MINOR" -lt 8 ]; }; then
+            warn "CUDA $CUDA_VERSION 版本较低（最低要求 11.8），将安装 CPU 版 PyTorch"
+            warn "如需 GPU 支持，请升级 NVIDIA 驱动和 CUDA toolkit 至 11.8+"
+            FORCE_CPU=1
+        fi
     fi
 fi
 
-# ─── 3. 确定 PyTorch index URL ──────────────────────────────────
-# PyTorch 2.11 支持的 CUDA 版本: 11.8, 12.1, 12.4, 12.6, 12.8
-# 映射规则: 选不超过系统 CUDA 的最高可用版本
-select_cuda_tag() {
+# ─── 3. 确定 PyTorch index URL 和版本 ───────────────────────────
+# 不同 CUDA 版本对应不同的 PyTorch 版本和 Python 版本
+#
+#   CUDA 10.2  → PyTorch 1.12.1 (最后支持 CUDA 10.2 的版本)  → Python ≤3.10
+#   CUDA 11.8  → PyTorch 最新版                               → Python 3.11
+#   CUDA 12.x  → PyTorch 最新版                               → Python 3.11
+#
+select_pytorch_config() {
     local sys_major=$1 sys_minor=$2
-    # 按 CUDA 从高到低排列
     if [ "$sys_major" -gt 12 ] || { [ "$sys_major" -eq 12 ] && [ "$sys_minor" -ge 8 ]; }; then
-        echo "cu128"
+        echo "cu128|latest|3.11"
     elif [ "$sys_major" -eq 12 ] && [ "$sys_minor" -ge 6 ]; then
-        echo "cu126"
+        echo "cu126|latest|3.11"
     elif [ "$sys_major" -eq 12 ] && [ "$sys_minor" -ge 4 ]; then
-        echo "cu124"
+        echo "cu124|latest|3.11"
     elif [ "$sys_major" -eq 12 ] && [ "$sys_minor" -ge 1 ]; then
-        echo "cu121"
+        echo "cu121|latest|3.11"
     elif [ "$sys_major" -eq 11 ] && [ "$sys_minor" -ge 8 ]; then
-        echo "cu118"
+        echo "cu118|latest|3.11"
+    elif [ "$sys_major" -eq 11 ] && [ "$sys_minor" -ge 3 ]; then
+        echo "cu113|1.12.1|3.10"
+    elif [ "$sys_major" -eq 11 ] && [ "$sys_minor" -ge 0 ]; then
+        echo "cu111|1.12.1|3.10"
+    elif [ "$sys_major" -eq 10 ] && [ "$sys_minor" -ge 2 ]; then
+        echo "cu102|1.12.1|3.10"
     else
-        echo ""
+        echo "||"
     fi
 }
 
 if [ "$FORCE_CPU" -eq 1 ]; then
     PT_INDEX_URL="https://download.pytorch.org/whl/cpu"
     PT_CUDA_TAG="cpu"
+    PT_VERSION_PIN=""
 else
-    PT_CUDA_TAG=$(select_cuda_tag "$CUDA_MAJOR" "$CUDA_MINOR")
+    IFS='|' read -r PT_CUDA_TAG PT_VERSION_PIN PYTHON_VERSION_OVERRIDE <<< "$(select_pytorch_config "$CUDA_MAJOR" "$CUDA_MINOR")"
     if [ -z "$PT_CUDA_TAG" ]; then
-        error "系统 CUDA $CUDA_VERSION 版本过低，最低要求 CUDA 11.8"
+        error "系统 CUDA $CUDA_VERSION 版本过低，最低要求 CUDA 10.2"
         error "请升级 NVIDIA 驱动或使用 --cpu 安装 CPU 版"
         exit 1
     fi
     PT_INDEX_URL="https://download.pytorch.org/whl/${PT_CUDA_TAG}"
-    ok "将使用 PyTorch ${PT_CUDA_TAG} 构建"
+    if [ "$PT_VERSION_PIN" = "latest" ]; then
+        ok "将使用最新 PyTorch (${PT_CUDA_TAG})，Python 3.11"
+    else
+        ok "将使用 PyTorch ${PT_VERSION_PIN} (${PT_CUDA_TAG})，Python ${PYTHON_VERSION_OVERRIDE}"
+    fi
 fi
 
-# ─── 4. 创建 conda 环境 ─────────────────────────────────────────
+# ─── 4. 创建 / 更新 conda 环境 ──────────────────────────────────
 ENV_NAME="PN-RISK"
-PYTHON_VERSION="3.11"
-
-if conda env list | grep -q "^${ENV_NAME} "; then
-    warn "环境 ${ENV_NAME} 已存在"
-    read -rp "是否删除重建？[y/N] " answer
-    if [[ "$answer" =~ ^[Yy]$ ]]; then
-        info "删除旧环境 ${ENV_NAME} ..."
-        conda env remove -n "$ENV_NAME" -y
-    else
-        info "保留现有环境，仅更新依赖"
-    fi
+# Python 版本：由 CUDA 版本决定（旧 CUDA 需要旧 PyTorch，旧 PyTorch 需要旧 Python）
+if [ -n "${PYTHON_VERSION_OVERRIDE:-}" ]; then
+    PYTHON_VERSION="${PYTHON_VERSION_OVERRIDE}"
+else
+    PYTHON_VERSION="3.11"
 fi
 
 if ! conda env list | grep -q "^${ENV_NAME} "; then
     info "创建 conda 环境 ${ENV_NAME} (Python ${PYTHON_VERSION}) ..."
-    conda create -n "$ENV_NAME" -y python="$PYTHON_VERSION"
+    conda create -n "$ENV_NAME" -y python="$PYTHON_VERSION" -q
     ok "环境创建完成"
+else
+    info "环境 ${ENV_NAME} 已存在，将原地升级依赖"
 fi
 
 # ─── 5. 安装依赖 ────────────────────────────────────────────────
 info "激活环境并安装依赖 ..."
+# conda activate 会读取 PS1，SSH 非交互模式下可能未定义，临时关闭 nounset
+set +u
 eval "$(conda shell.bash hook)"
 conda activate "$ENV_NAME"
+set -u
+
+# 华为 ModelArts 等平台通过 .pth 文件注入自带的 numpy/包，临时禁用
+export PYTHONPATH=""
+SITE_PKGS="$(python -c 'import site; print(site.getsitepackages()[0])' 2>/dev/null)"
+if [ -f "${SITE_PKGS}/modelarts.pth" ]; then
+    mv "${SITE_PKGS}/modelarts.pth" "${SITE_PKGS}/modelarts.pth.disabled"
+    info "已临时禁用 modelarts.pth"
+fi
 
 # 基础工具
 pip install --upgrade pip setuptools wheel -q
 
 # PyTorch（单独安装，确保从正确的 index 下载）
-info "安装 PyTorch ($PT_CUDA_TAG) ..."
-pip install \
-    torch torchvision \
+if [ "$FORCE_CPU" -eq 1 ]; then
+    PT_INSTALL_SPEC="torch torchvision"
+elif [ "${PT_VERSION_PIN:-}" = "latest" ] || [ -z "${PT_VERSION_PIN:-}" ]; then
+    PT_INSTALL_SPEC="torch torchvision"
+else
+    PT_INSTALL_SPEC="torch==${PT_VERSION_PIN} torchvision"
+    # PyTorch 1.12.1 对应的 torchvision 版本
+    if [[ "$PT_VERSION_PIN" == 1.12.* ]]; then
+        PT_INSTALL_SPEC="torch==${PT_VERSION_PIN}+${PT_CUDA_TAG} torchvision==0.13.1+${PT_CUDA_TAG}"
+    fi
+fi
+info "安装/升级 PyTorch (${PT_CUDA_TAG}) ..."
+pip install --upgrade \
+    ${PT_INSTALL_SPEC} \
     --index-url "$PT_INDEX_URL" \
     -q
 
-# 其余依赖（排除 torch/torchvision 避免重复安装）
-info "安装其余依赖 ..."
-pip install \
+# 其余依赖
+info "安装/升级其余依赖 ..."
+# numpy 先装，pyradiomics 构建时需要 numpy
+pip install --upgrade "numpy>=1.24,<2.0" -q
+# pyradiomics 用预编译 wheel，避免源码构建问题
+pip install --upgrade "pyradiomics==3.0.1" --only-binary :all: -q
+
+pip install --upgrade \
     "numpy>=1.24,<2.0" \
     "pandas>=2.0" \
     "PyYAML>=6.0" \
@@ -173,7 +217,6 @@ pip install \
     "pydicom>=2.4" \
     "nibabel>=5.1" \
     "pylidc>=0.2.3" \
-    "pyradiomics==3.0.1" \
     "monai>=1.3,<2" \
     "timm>=0.9" \
     "pytorch-grad-cam>=1.4" \
@@ -235,6 +278,11 @@ else:
 PYEOF
 
 # ─── 7. 完成 ────────────────────────────────────────────────────
+# 恢复 modelarts.pth（如果之前禁用了）
+if [ -f "${SITE_PKGS}/modelarts.pth.disabled" ]; then
+    mv "${SITE_PKGS}/modelarts.pth.disabled" "${SITE_PKGS}/modelarts.pth"
+fi
+
 echo ""
 ok "安装完成！"
 echo ""

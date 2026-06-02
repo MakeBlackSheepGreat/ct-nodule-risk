@@ -13,6 +13,7 @@ import numpy as np
 from src.metrics.classification import binary_metrics
 from src.models.roi_classifier_training import _split_rows
 from src.reports.writers import write_json, write_markdown
+from src.utils.amp import make_gradscaler
 from src.utils.config import load_yaml
 from src.utils.paths import ensure_dir, safe_relative_path
 
@@ -209,7 +210,7 @@ def train_3d_roi_classifier(
     loss_fn = torch.nn.CrossEntropyLoss(weight=torch.tensor(class_weights, dtype=torch.float32, device=device))
     optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate)
     amp_enabled = bool(train_cfg.get("amp", True)) and device == "cuda"
-    scaler = torch.amp.GradScaler("cuda", enabled=amp_enabled)
+    scaler = make_gradscaler("cuda", enabled=amp_enabled)
     train_loader = _make_dataloader(train_rows, batch_size, shuffle=True)
     val_loader = _make_dataloader(val_rows, batch_size, shuffle=False)
 

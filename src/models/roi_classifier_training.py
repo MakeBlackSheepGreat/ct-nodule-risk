@@ -15,6 +15,7 @@ import numpy as np
 from src.metrics.classification import binary_metrics
 from src.preprocess.augmentation import AugmentationConfig, apply_augmentation, augmentation_config
 from src.reports.writers import write_json, write_markdown
+from src.utils.amp import make_gradscaler
 from src.utils.config import load_yaml
 from src.utils.paths import ensure_dir, safe_relative_path
 
@@ -474,7 +475,7 @@ def train_roi_classifier(
 
         scheduler = torch.optim.lr_scheduler.LambdaLR(optimizer, lr_lambda=lr_lambda)
     amp_enabled = bool(train_cfg.get("amp", True)) and device == "cuda"
-    scaler = torch.amp.GradScaler("cuda", enabled=amp_enabled)
+    scaler = make_gradscaler("cuda", enabled=amp_enabled)
     train_augmentation = augmentation_config(train_cfg.get("augmentation", {}))
     sampler = _balanced_sampler(train_rows) if balanced_sampler_enabled else None
     train_loader = _make_dataloader(train_rows, channels, batch_size, shuffle=True, augmentation=train_augmentation, sampler=sampler)
